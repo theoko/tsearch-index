@@ -12,7 +12,7 @@ The files are made by GitHub Actions and are not in this repository. They stand 
 | Every week | Puts the changes into a new large index. | `hour.yml` |
 | Every month | Reads Wikipedia's own weekly files from the beginning and chooses the English pages anew. | `read.yml`, then `new.yml` |
 
-`now.json` says which large and which small index belong together, how many pages there are, and what time Wikipedia is shown as of. It is written last, so a visitor never gets halves of two.
+`now.json` says which large and which small index belong together, how many pages there are, and what time Wikipedia is shown as of. It is written last. GitHub's servers may give an older copy of it for ten minutes, so the folders that the publication before named stay for at least half an hour more (`src/keep.mjs`), and after each publication one file of every folder is asked for (`src/look.mjs`).
 
 An index is published only when at least 97 of 100 titles bring their own page first (`src/check.mjs`). Otherwise the one before it stays.
 

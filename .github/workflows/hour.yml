@@ -35,6 +35,7 @@ jobs:
     outputs:
       go: ${{ steps.due.outputs.go }}
       before: ${{ steps.due.outputs.before }}
+      small: ${{ steps.keep.outputs.small }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -65,6 +66,12 @@ jobs:
         run: |
           tar -xf big/index.tar -C out/b; NAME=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).name'); export SINCE=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).since')
           node --max-old-space-size=12000 src/hour.mjs "out/b/$NAME" big/rows.gz state.gz out; cp web/index.html out/; du -sh out; head -c 1500 out/now.json
+      - name: Keep what was published before for a while
+        id: keep
+        if: steps.due.outputs.go == 'true'
+        run: |
+          node src/keep.mjs out "$SITE" || echo "::warning::The folders of the publication before do not stay"; du -sh out
+          node -p '"small="+(JSON.parse(require("fs").readFileSync("out/now.json")).small?.path||"")' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
         if: steps.due.outputs.go == 'true'
         with:
@@ -85,7 +92,7 @@ jobs:
         with:
           node-version: 22
       - name: Search what was published
-        run: node src/look.mjs "$SITE/"
+        run: node src/look.mjs "$SITE/" "${{ needs.make.outputs.small }}"
   # The runs follow each other: at once while it is more than an hour behind, and otherwise an hour apart. This run waits for that itself, so there is never a second row of them. GitHub's schedule, which comes late or not at all when GitHub is busy, only starts the row again when it broke off.
   next:
     needs: [make, deploy]

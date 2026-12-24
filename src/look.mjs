@@ -1,6 +1,11 @@
 #!/usr/bin/env node
-// Searches the published index the way a browser does, and says what it cost. Usage: node src/look.mjs <address, ending in a slash>
-const root = process.argv[2], fresh = `?${Date.now()}`; let now; for (let k = 0; k < 12; k++) { now = await (await fetch(root + 'now.json' + fresh + k)).json(); if ((await fetch(root + now.large.path + 'head.json')).ok) break; await new Promise(r => setTimeout(r, 5000)); }
+// Searches the published index the way a browser does, and says what it cost. Usage: node src/look.mjs <address, ending in a slash> [the small index that was just published]
+const [root, wanted] = process.argv.slice(2), began = Date.now(), read = async p => { const r = await fetch(`${root}${p}?look=${Date.now()}`); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.json(); };
+// After "published" it takes GitHub some seconds, now and then minutes, until every one of its servers has the new files. Until then a search would mix two publications.
+let now = null; for (let last = ''; ; ) { try { now = await read('now.json'); if (!wanted || now.small?.path === wanted) break; last = `it still names ${now.small?.path}`; } catch (e) { last = e.message; } if (Date.now() - began > 6 * 60e3) throw new Error(`${wanted} is not there after six minutes: ${last}`); await new Promise(r => setTimeout(r, 5000)); }
+if (wanted) console.log(`${wanted} was there after ${Math.round((Date.now() - began) / 1000)} s`);
+// Of every folder that is named, also by the publications before, one file.
+const { files, was } = await read('s/files.json').catch(() => ({ files: [], was: [] })); for (const p of new Set([now.large.path, now.small?.path, now.reader.split('/').slice(0, 2).join('/') + '/', ...was.map(x => x[0])].filter(Boolean))) { const f = files.find(([f]) => f.startsWith(p))?.[0]; if (!f) continue; const r = await fetch(root + f, { method: 'HEAD' }); console.log(`${p} ${r.status}`); if (!r.ok) process.exitCode = 1; }
 const { open } = await import('../web/index.js'), mb = o => Object.values(o).reduce((a, b) => a + b, 0) / 1e6; console.log(`Wikipedia as of ${now.at}: ${now.pages} pages, large ${mb(now.large.head.sizes).toFixed(0)} MB, small ${now.small?.head ? `${now.small.head.pages} pages, ${mb(now.small.head.sizes).toFixed(1)} MB` : 'none'}, ${now.waiting} pages wait`);
 const r = await fetch(root + now.large.path + 'post-0.gz', { headers: { Range: 'bytes=0-9' } }); if (r.status !== 206 || r.headers.get('content-encoding')) throw new Error(`parts of files: ${r.status} ${r.headers.get('content-encoding')}`);
 const I = open(now, root), t = performance.now(); await I.large.start(); console.log(`tables: ${Math.round(I.cost.bytes / 1e3)} kB, ${Math.round(performance.now() - t)} ms`);
