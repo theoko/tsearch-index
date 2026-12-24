@@ -4,6 +4,11 @@ name: Trial of Cloudflare R2
 on:
   workflow_dispatch:
     inputs:
+      what:
+        description: Only put the index there, only measure what is there, or both
+        type: choice
+        options: [both, copy, speed]
+        default: both
       host:
         description: The address that R2 answers at
         default: https://index.teddysearch.com
@@ -24,6 +29,7 @@ defaults:
 
 jobs:
   copy:
+    if: inputs.what != 'speed'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     outputs:
@@ -32,6 +38,11 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
+      # First whether the key works at all: this takes a second, and an error says what is wrong with it.
+      - name: Try the key
+        env:
+          R2: ${{ secrets.R2 }}
+        run: date -u +%FT%TZ > tried; node src/r2.mjs cp tried r2:check/tried --only-show-errors; node src/r2.mjs ls r2:check/
       - id: big
         run: |
           NAME=$(curl -sSf "$SITE/now.json?r2=$GITHUB_RUN_ID" | node -p 'JSON.parse(require("fs").readFileSync(0)).large.path.split("/")[1]'); echo "name=$NAME" >> "$GITHUB_OUTPUT"
@@ -45,14 +56,16 @@ jobs:
           node src/r2.mjs ls "r2:b/${{ steps.big.outputs.name }}/" --summarize | tail -2
   speed:
     needs: copy
+    if: ${{ !cancelled() && inputs.what != 'copy' && needs.copy.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       HOST: ${{ inputs.host }}
       PIECES: ${{ inputs.pieces }}
-      NAME: ${{ needs.copy.outputs.name }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      - run: node src/speed.mjs "$PIECES" "$SITE/b/$NAME/" "$HOST/b/$NAME/" | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: |
+          NAME=$(curl -sSf "$SITE/now.json?r2=$GITHUB_RUN_ID" | node -p 'JSON.parse(require("fs").readFileSync(0)).large.path.split("/")[1]')
+          node src/speed.mjs "$PIECES" "$SITE/b/$NAME/" "$HOST/b/$NAME/" | tee -a "$GITHUB_STEP_SUMMARY"
