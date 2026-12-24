@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+// Which weights bring the right page first, from what trial/features.mjs wrote down: node trial/fit.mjs <features.json> [more files]
+// Fits on every second question and tries the result on the others, both ways. The weights in web/far.js are round numbers near these, and the smallest for "often" that test/questions.json allows.
+import fs from 'node:fs'; import { W } from '../web/far.js';
+const rows = process.argv.slice(2).flatMap(f => JSON.parse(fs.readFileSync(f))), long = c => c.len > 2 && !c.n, two = c => c.len === 2 && !c.n, by = c => (c.by ? 0.45 : 1), X = { often: c => c.s, has: c => c.c, known: c => c.p, two: c => (two(c) ? c.in * by(c) : 0), inside: c => (long(c) ? c.in * by(c) : 0), long: c => (long(c) ? by(c) : 0) }, names = Object.keys(X);
+const half = k => rows.filter((_, i) => i % 2 === k).map(r => ({ y: r.c.map(c => c.y), x: r.c.map(c => [c.n, ...names.map(n => X[n](c))]) }));
+/** Among pages of the same score the right one counts as the last. */
+const score = (l, w) => { let first = 0, three = 0, ten = 0, mean = 0; for (const r of l) { const s = r.x.map(x => w.reduce((t, v, j) => t + v * x[j + 1], x[0])), best = Math.max(-Infinity, ...s.filter((_, k) => r.y[k])), above = s.filter((v, k) => !r.y[k] && v >= best).length; if (best === -Infinity || above > 9) continue; ten++; mean += 1 / (above + 1); if (above < 3) three++; if (!above) first++; } const of = x => +(100 * x / l.length).toFixed(1); return { first: of(first), among3: of(three), among10: of(ten), mean: of(mean) }; };
+const fit = (l, w) => { let best = score(l, w).mean; for (let step = 0.4; step > 0.04; step /= 2) for (let moved = true; moved;) { moved = false; for (let j = 0; j < w.length; j++) for (const d of [step, -step]) { const v = [...w]; v[j] = Math.max(0, v[j] + d); const m = score(l, v).mean; if (m > best) { best = m; w = v; moved = true; } } } return w; };
+const V = [half(0), half(1)], show = (what, w) => console.log(what, JSON.stringify(Object.fromEntries(names.map((n, j) => [n, +w[j].toFixed(2)]))), ...V.map(l => JSON.stringify(score(l, w)))), now = names.map(n => W[n]);
+show('without names inside', [0.7, 0.9, 0.6, 0, 0, 0]); show('in use', now); for (const k of [0, 1]) show(`fitted on half ${k + 1}`, fit(V[k], now));

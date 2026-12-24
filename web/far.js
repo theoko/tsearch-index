@@ -25,6 +25,12 @@ const bits = x => { let c = 0; for (; x; x &= x - 1) c++; return c; }, bit = n =
 
 const set = s => new Set(s.split(' ')), ARTICLE = set('the a an ο η το οι τα του τησ των τον την τη τουσ τισ'), JOINT = set('of to in on at by for and from with στο στη στην στον στουσ στισ στα σε με για απο και');
 
+/** What counts for a page: how much of it is about the question's words, how many of them it has, how well known it is, and when its name stands inside the question, how much of the question that is, with something more for a name of three words and up.
+ *  Fitted on half of 6,620 questions that people typed into Google and tried on the other half: trial/fit.mjs. */
+export const W = { often: 0.7, has: 0.9, known: 0.6, two: 0.25, inside: 0.5, long: 0.25 };
+/** Runs of two to six words of a question, that may be the name of a page: "who sang take me to church". */
+const inner = (l, most = 6) => { const out = new Set(); for (let a = 0; a < l.length; a++) for (let b = a + 2; b <= Math.min(l.length, a + most); b++) if (b - a < l.length) { const t = l.slice(a, b).join(' '); if (terms(t).length) out.add(t); } return [...out]; };
+
 export class Far {
   /** head: what head.json says. */
   constructor(head, get, { whole = WHOLE } = {}) { if (head.format !== FORMAT || head.rules !== RULES) throw new Error(`index of format ${head.format}.${head.rules}, reader of format ${FORMAT}.${RULES}`); this.h = head; this.whole = whole; this.files = new Files(get, head.part); this.rounds = 0; }
@@ -50,8 +56,8 @@ export class Far {
   /** Reads a question: its words, how many pages have each, and the pages that carry it as a name: [page, kind, 0 when they are called so, 1 when only the stems are the same].
    *  A name may lack an article. By its stems it may lack the other small words too: "ringing ears" is Ringing in the ears. But "why is the sky blue" is not Sky blue. */
   async look(query) {
-    const l = terms(query), q = [...new Set(l)], all = words(query), bare = all.filter(w => !ARTICLE.has(w)), form = bare.filter(w => !JOINT.has(w)).length === l.length ? l.join(' ') : '', names = [...new Set([all.join(' '), bare.join(' ')])].filter(Boolean), keys = [...names.map(t => '=' + t), ...(form ? ['~' + form] : []), ...(form && !names.includes(form) ? ['=' + form] : [])], found = await this.find([...q.map(w => 'w' + w), ...keys]), at = new Map();
-    found.slice(q.length).forEach((x, n) => { for (const [i, kind] of x?.pages || []) if (!at.has(i)) at.set(i, [i, kind, n < names.length ? 0 : 1]); }); return { q, words: found.slice(0, q.length), names: [...at.values()] };
+    const l = terms(query), q = [...new Set(l)], all = words(query), bare = all.filter(w => !ARTICLE.has(w)), form = bare.filter(w => !JOINT.has(w)).length === l.length ? l.join(' ') : '', names = [...new Set([all.join(' '), bare.join(' ')])].filter(Boolean), keys = [...names.map(t => '=' + t), ...(form ? ['~' + form] : []), ...(form && !names.includes(form) ? ['=' + form] : [])], runs = inner(all), found = await this.find([...q.map(w => 'w' + w), ...keys, ...runs.map(t => '=' + t)]), at = new Map(), own = q.length + keys.length;
+    found.slice(q.length, own).forEach((x, n) => { for (const [i, kind] of x?.pages || []) if (!at.has(i)) at.set(i, [i, kind, n < names.length ? 0 : 1]); }); return { q, words: found.slice(0, q.length), names: [...at.values()], inside: runs.map((t, n) => ({ q: [...new Set(terms(t))], long: words(t).length, pages: found[own + n]?.pages || [] })).filter(x => x.pages.length) };
   }
   /** What a name is worth: 1 for the page that is meant when somebody says it, less for the others that are called so. Meant is the best known one, and a title goes before another name of a page that is about as well known.
    *  A title that needs a word in brackets, as "Mercury (planet)" does, is not the first thing that its Wikipedia understands by the name. For a name in Latin letters the English Wikipedia is asked before the Greek one. */
@@ -62,14 +68,15 @@ export class Far {
    *  `look`: what look() gave. `large`: what look() of the large index gives, so that a small index weighs words as the large one does, and `of`: how many pages that has.
    *  `gone`: has(page) for pages that are not to be shown. `whole` reads every list to its end, to compare with. */
   async rank(query, { limit = 10, whole = false, look = this.look(query), large = null, of = this.h.pages, gone = null } = {}) {
-    const { q, words: own, names } = await look, all = large ? (await large).words.map((w, n) => Math.max(w?.df || 0, own[n]?.df || 0)) : own.map(w => w?.df || 0), idf = df => Math.log(1 + (of - df + 0.5) / (df + 0.5)), sum = all.reduce((s, df) => s + idf(df || 0.5), 0) || 1, l = q.map((w, n) => ({ w, n, ...own[n] })).filter(t => t.df); if (l.length) this.rounds++; whole ||= l.reduce((s, t) => s + t.bytes, 0) <= this.whole;
+    const { q, words: own, names, inside = [] } = await look, all = large ? (await large).words.map((w, n) => Math.max(w?.df || 0, own[n]?.df || 0)) : own.map(w => w?.df || 0), idf = df => Math.log(1 + (of - df + 0.5) / (df + 0.5)), sum = all.reduce((s, df) => s + idf(df || 0.5), 0) || 1, l = q.map((w, n) => ({ w, n, ...own[n] })).filter(t => t.df); if (l.length) this.rounds++; whole ||= l.reduce((s, t) => s + t.bytes, 0) <= this.whole;
     await Promise.all(l.map(async t => { t.idf = idf(all[t.n]) / sum; const end = whole ? t.bytes : Math.min(t.bytes, t.best + t.skip + LIST); this.open(t, await this.files.read('post', t.from, t.from + end), end); }));
     const at = new Map(), count = (t, from) => { for (let j = from; j < t.pages.length; j++) { const i = t.pages[j]; let c = at.get(i); if (!c) at.set(i, c = { i, s: 0, has: 0 }); c.s += t.idf * t.weights[j] / TOP; c.has |= bit(t.n); } }; for (const t of l) count(t, 0);
     // Few pages with all the words: there may be more behind the beginnings that were read. All lists are read on, down to the same standing, as far as DEEP allows.
     const ends = l.filter(t => t.horizon < Infinity), every = l.reduce((x, t) => x | bit(t.n), 0); this.deep = false;
     if (l.length > 1 && ends.length) { let both = 0; for (const c of at.values()) if (c.has === every) both++; if (both < 10) { this.deep = true; this.rounds++; let a = Math.min(...ends.map(t => t.horizon)), b = this.h.pages; const cost = i => ends.reduce((x, t) => x + t.reach(i)[1], 0); if (cost(b) > DEEP) while (b - a > 256) { const m = Math.floor((a + b) / 2); if (cost(m) > DEEP) b = m; else a = m; } else a = b; await Promise.all(ends.map(async t => { const [k, n] = t.reach(a), was = t.pages.length; if (n) { t.more(await this.files.read('post', t.from + t.seen, t.from + t.seen + n), k); count(t, was); } })); } }
-    const name = this.named(names, query); for (const i of name.keys()) if (!at.has(i)) at.set(i, { i, s: 0, has: 0 });
-    const part = has => l.reduce((x, t) => x + (has & bit(t.n) ? t.idf : 0), 0), score = (s, has, i) => 0.7 * s + 0.9 * part(has) + 0.6 * this.prior(i) + (name.get(i)?.name || 0), pages = gone ? [...at.values()].filter(c => !gone.has(c.i)) : [...at.values()], open = l.filter(t => t.horizon < Infinity);
+    const name = this.named(names, query), inner = new Map(), rare = new Map(q.map((w, n) => [w, idf(all[n] || 0.5) / sum])); for (const g of inside) { const x = (g.long > 2 ? W.inside : W.two) * g.q.reduce((s, w) => s + (rare.get(w) || 0), 0) + (g.long > 2 ? W.long : 0); for (const [i, v] of this.named(g.pages, query)) inner.set(i, Math.max(inner.get(i) || 0, x * v.name)); }
+    for (const i of [...name.keys(), ...inner.keys()]) if (!at.has(i)) at.set(i, { i, s: 0, has: 0 });
+    const part = has => l.reduce((x, t) => x + (has & bit(t.n) ? t.idf : 0), 0), score = (s, has, i) => W.often * s + W.has * part(has) + W.known * this.prior(i) + (name.get(i)?.name || 0) + (name.has(i) ? 0 : inner.get(i) || 0), pages = gone ? [...at.values()].filter(c => !gone.has(c.i)) : [...at.values()], open = l.filter(t => t.horizon < Infinity);
     // What a page may still gain from the part of a list that was not read: no more than the least of the list's best pages.
     for (const c of pages) { c.low = score(c.s, c.has, c.i); c.miss = open.filter(t => !(c.has & bit(t.n)) && c.i > t.horizon); c.high = c.miss.length ? score(c.s + c.miss.reduce((s, t) => s + t.idf * t.least / TOP, 0), c.miss.reduce((x, t) => x | bit(t.n), c.has), c.i) : c.low; }
     if (open.length) {

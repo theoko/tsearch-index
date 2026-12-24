@@ -31,7 +31,7 @@ What comes first is decided by general rules and by counts from the index itself
 - how well known the page is,
 - whether the page is called like the question. Of several, the one is meant that its Wikipedia understands by the name.
 
-`test/questions.json` has the questions that the order is measured with, half of them Greek. `src/judge.mjs` counts how often the right page comes first, `src/theirs.mjs` asks Wikipedia's own search the same.
+`test/questions.json` has the questions that the order is measured with, half of them Greek. `src/judge.mjs` counts how often the right page comes first, `src/theirs.mjs` asks Wikipedia's own search the same. `test/asked.json` has 6,620 questions that people typed into Google, with their short answers, from MKQA by Apple (CC BY-SA 3.0). `trial/` holds the tools that measure with them: what counts for a page is fitted on one half and tried on the other.
 
 ## What stands beside a page
 
