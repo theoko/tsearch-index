@@ -17,7 +17,9 @@ export class Index {
   async rank(query, { limit = 24 } = {}) {
     const look = this.large.look(query); await this.ready;
     const [a, b] = await Promise.all([this.large.rank(query, { limit, look, gone: this.gone }), this.small?.rank(query, { limit, large: look, of: this.n })]);
-    if (!b) return a; const hits = [...a.hits, ...b.hits.map(h => ({ ...h, page: h.page + this.n }))].sort((x, y) => y.score - x.score || x.page - y.page).slice(0, limit); let first = true; for (const h of [...hits].filter(h => h.name).sort((x, y) => y.name - x.name || this.prior(y.page) - this.prior(x.page))) { h.name = first ? 1 : 0.45; first = false; } return { ...a, found: b.found, seen: a.seen + b.seen, hits };
+    if (!b) return a; const all = [...a.hits, ...b.hits.map(h => ({ ...h, page: h.page + this.n }))];
+    // Both may have a page that is called like the question. Only the better known of the two is meant.
+    const [one, two] = all.filter(h => h.name === 1).sort((x, y) => this.prior(y.page) - this.prior(x.page)); if (two) { two.name = 0.45; two.score -= 0.55; } const hits = all.sort((x, y) => y.score - x.score || x.page - y.page).slice(0, limit); return { ...a, found: b.found, seen: a.seen + b.seen, hits };
   }
   async both(what, list) { const [a, b] = [list.filter(i => i < this.n), list.filter(i => i >= this.n).map(i => i - this.n)], [x, y] = await Promise.all([a.length ? this.large[what](a) : [], b.length ? this.small[what](b) : []]), at = new Map(); for (const d of x) at.set(d.page, d); for (const d of y) at.set(d.page + this.n, { ...d, page: d.page + this.n }); return list.map(i => at.get(i)); }
   pages(list) { return this.both('pages', list); }
