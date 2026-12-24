@@ -11,6 +11,7 @@ on:
     paths: ["web/**", "src/**", ".github/workflows/hour.yml"]
 
 permissions:
+  actions: write
   contents: write
   pages: write
   id-token: write
@@ -34,6 +35,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       go: ${{ steps.due.outputs.go }}
+      at: ${{ steps.due.outputs.at }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -85,3 +87,7 @@ jobs:
           node-version: 22
       - name: Search what was published
         run: node src/look.mjs "$SITE/"
+      - name: Go on at once while it is more than an hour behind
+        env:
+          BEFORE: ${{ needs.make.outputs.at }}
+        run: if node src/behind.mjs; then gh workflow run hour.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"; fi
