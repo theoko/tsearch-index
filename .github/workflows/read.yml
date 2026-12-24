@@ -1,0 +1,76 @@
+name: Read Wikipedia
+
+# Reads Wikimedia's weekly search files to the end and keeps a short record of every Greek page and of the best known English ones.
+# The files are made for programs that build search indexes. One machine reads one or two files at a time. Once a month is enough: in between, the hourly run follows the changes.
+on:
+  push:
+    paths: [".github/workflows/read.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: read
+  cancel-in-progress: false
+
+env:
+  FILES: https://dumps.wikimedia.org/other/cirrus_search_index
+  AGENT: static-index/1.0
+
+jobs:
+  date:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      date: ${{ steps.date.outputs.date }}
+    steps:
+      # The newest folder in which both wikis are complete. A folder without a last file is still being written.
+      - id: date
+        run: |
+          for d in $(curl -sSf -A "$AGENT" "$FILES/" | grep -oE 'href="20[0-9]{6}/' | grep -oE '[0-9]{8}' | sort -r); do
+            ok=1; for w in el en; do curl -sSf -A "$AGENT" "$FILES/$d/index_name=${w}wiki_content/" | grep -oE '[0-9A-Za-z_.=-]+' | grep -q '^_SUCCESS$' || ok=0; done
+            echo "$d complete: $ok"; test $ok = 1 && { echo "date=$d" >> "$GITHUB_OUTPUT"; break; }
+          done
+          test -s "$GITHUB_OUTPUT"
+
+  read:
+    name: Read ${{ matrix.wiki }} ${{ matrix.part }}
+    needs: date
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      max-parallel: 5
+      matrix:
+        include:
+          - { wiki: el, part: 0, of: 1, keep: 10000000 }
+          - { wiki: en, part: 0, of: 4, keep: 160000 }
+          - { wiki: en, part: 1, of: 4, keep: 160000 }
+          - { wiki: en, part: 2, of: 4, keep: 160000 }
+          - { wiki: en, part: 3, of: 4, keep: 160000 }
+    env:
+      WIKI: ${{ matrix.wiki }}
+      PART: ${{ matrix.part }}
+      OF: ${{ matrix.of }}
+      KEEP: ${{ matrix.keep }}
+      DATE: ${{ needs.date.outputs.date }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: sudo apt-get install -y -qq lbzip2 > /dev/null
+      - name: Read the files
+        run: |
+          set -o pipefail; mkdir -p "$RUNNER_TEMP/all" out; F="$FILES/$DATE/index_name=${WIKI}wiki_content"
+          curl -sSf -A "$AGENT" "$F/" | grep -o 'href="[^"]*\.bz2"' | cut -d'"' -f2 | sed 's|.*/||' | sort -u > "$RUNNER_TEMP/list"; wc -l < "$RUNNER_TEMP/list"
+          one() { set -o pipefail; for try in 1 2 3; do curl -sSf -A "$AGENT" "$1/$2" | lbzip2 -n 2 -dc | node src/extract.mjs 2> "$3/$2.log" | gzip -1 > "$3/$2.gz" && { echo "$(date +%T) $2 $(tail -1 "$3/$2.log")"; return 0; }; echo "$(date +%T) $2 failed, try $try"; sleep $((try * 60)); done; return 1; }; export -f one
+          awk -v p="$PART" -v n="$OF" 'NR % n == p % n' "$RUNNER_TEMP/list" | xargs -P 2 -I{} bash -c 'one "$0" "$1" "$2"' "$F" {} "$RUNNER_TEMP/all"
+          df -h / | tail -1; ls "$RUNNER_TEMP/all"/*.gz | wc -l
+          node --max-old-space-size=6000 src/top.mjs "$KEEP" "out/$WIKI$PART.gz" "$RUNNER_TEMP/all"/*.gz | tee "out/$WIKI$PART.json"; ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: records-${{ matrix.wiki }}${{ matrix.part }}
+          path: out
+          retention-days: 7
+          compression-level: 0
