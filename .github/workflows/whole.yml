@@ -9,7 +9,7 @@ on:
     inputs:
       what:
         type: choice
-        options: [ask, read, build]
+        options: [ask, read, build, keep]
         default: ask
       run:
         description: For build, the number of the run that read
@@ -32,6 +32,8 @@ jobs:
     if: inputs.what != 'read'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -42,6 +44,11 @@ jobs:
           node trial/asked.mjs out/questions.json "$RUNNER_TEMP/mkqa.gz"
       - uses: actions/upload-artifact@v4
         with: { name: questions, path: out, retention-days: 7 }
+      # The questions also stay in the repository, so that the order can be measured with them on any machine.
+      - if: inputs.what == 'keep'
+        run: |
+          node -e 'const f=require("fs");f.writeFileSync("test/asked.json",JSON.stringify({from:"MKQA by Apple, https://github.com/apple/ml-mkqa, made from Google'"'"'s Natural Questions. CC BY-SA 3.0.",asked:JSON.parse(f.readFileSync("out/questions.json"))}).replace(/\{"q"/g,"\n{\"q\""))'
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"; git add test/asked.json; git commit -qm "Questions that people typed into Google, with their answers (MKQA, CC BY-SA 3.0)"; git push -q origin HEAD:main
   now:
     if: inputs.what == 'ask'
     needs: questions
