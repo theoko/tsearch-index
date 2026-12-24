@@ -21,6 +21,8 @@ export class Files {
 export const overHttp = (base, ask = fetch) => async (file, from, to) => {
   const r = await ask(base + file, { headers: { Range: `bytes=${from}-${to - 1}` }, cache: 'no-store' }); if (r.status !== 206) throw Object.assign(new Error(`${file}: the host answered ${r.status} and not with a part`), { status: r.status }); const b = new Uint8Array(await r.arrayBuffer()); if (b.length !== to - from) throw new Error(`${file}: ${b.length} bytes instead of ${to - from}`); return b;
 };
+/** The last of n things in their order that is still so, or -1. */
+const last = (n, so) => { let a = -1, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (so(m)) a = m; else b = m - 1; } return a; };
 const bits = x => { let c = 0; for (; x; x &= x - 1) c++; return c; }, bit = n => 1 << Math.min(n, 30);
 
 const set = s => new Set(s.split(' ')), ARTICLE = set('the a an ο η το οι τα του τησ των τον την τη τουσ τισ'), JOINT = set('of to in on at by for and from with στο στη στην στον στουσ στισ στα σε με για απο και');
@@ -34,14 +36,17 @@ const inner = (l, most = 6) => { const out = new Set(); for (let a = 0; a < l.le
 export class Far {
   /** head: what head.json says. */
   constructor(head, get, { whole = WHOLE } = {}) { if (head.format !== FORMAT || head.rules !== RULES) throw new Error(`index of format ${head.format}.${head.rules}, reader of format ${FORMAT}.${RULES}`); this.h = head; this.whole = whole; this.files = new Files(get, head.part); this.rounds = 0; }
-  /** The two tables that every search needs: where the dictionary's blocks and the pages' slots begin. */
+  /** The two tables that every search needs: where the dictionary's blocks and the pages' slots begin. Those of a very large index are tables of tables, and a search reads the piece that it needs. */
   start() { this.began ||= Promise.all([this.table(), this.slots('docs')]).catch(e => { this.began = null; throw e; }); return this.began; }
-  async table() { if (this.t) return this.t; const r = new In(await inflate(await this.files.read('top', 0, this.h.top))), keys = [], from = [0]; while (r.more) { keys.push(r.raw(r.num())); from.push(from.at(-1) + r.num()); } return (this.t = { keys, from }); }
-  async slots(name) { const kept = (this.s ||= {}); if (kept[name]) return kept[name]; const r = new In(await inflate(await this.files.read(name + '-at', 0, this.h[name].at))), l = []; let p = 0; while (r.more) l.push(p += r.num()); return (kept[name] = l); }
+  async table() { if (this.t) return this.t; const { top } = this.h, r = new In(await inflate(await this.files.read(top.root ? 'top-root' : 'top', 0, top.root || top))), keys = [], from = [0], at = [0]; while (r.more) { keys.push(r.raw(r.num())); if (top.root) at.push(at.at(-1) + r.num()); from.push(from.at(-1) + r.num()); } return (this.t = { keys, from, at }); }
+  async slots(name) { const kept = (this.s ||= {}), h = this.h[name]; if (kept[name]) return kept[name]; const r = new In(await inflate(await this.files.read(name + (h.root ? '-root' : '-at'), 0, h.root || h.at))), l = [], at = [0]; let p = 0; while (r.more) { l.push(p += r.num()); if (h.root) at.push(at.at(-1) + r.num()); } return (kept[name] = { l, at }); }
+  /** Where the block of the dictionary lies that has a key, if any has it: [from, to]. */
+  async leaf(k) { const t = await this.table(), a = last(t.keys.length, i => before(t.keys[i], k) <= 0); if (a < 0) return null; if (!this.h.top.root) return [t.from[a], t.from[a + 1]]; const r = new In(await this.block('top', t.at[a], t.at[a + 1])); let from = t.from[a], size = 0; while (r.more) { const key = r.raw(r.num()), n = r.num(); if (before(key, k) > 0) break; from += size; size = n; } return [from, from + size]; }
+  /** In which slot of a file page i is, and with which page that slot begins. */
+  async slot(name, i) { const { l, at } = await this.slots(name), a = last(l.length, n => l[n] <= i); if (!this.h[name].root) return [a, l[a]]; const r = new In(await this.block(name + '-at', at[a], at[a + 1])); let n = a * this.h[name].each - 1, first = 0; for (let p = 0; r.more; n++) { p += r.num(); if (p > i) break; first = p; } return [n, first]; }
   /** What stands in the dictionary under each key: { df, from, bytes, … } for a word, { pages: [[page, kind], …] } for a name. */
   async find(keys) {
-    const t = await this.table(); this.rounds++;
-    return Promise.all(keys.map(async s => { const k = UTF.encode(s); let a = -1, b = t.keys.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (before(t.keys[m], k) <= 0) a = m; else b = m - 1; } if (a < 0) return null; return this.entry(await this.block('dict', t.from[a], t.from[a + 1]), k); }));
+    this.rounds++; return Promise.all(keys.map(async s => { const k = UTF.encode(s), at = await this.leaf(k); return at && this.entry(await this.block('dict', ...at), k); }));
   }
   /** A packed piece of a file, unpacked once. */
   block(name, from, to) { const k = name + from, kept = (this.b ||= new Map()); if (kept.has(k)) return kept.get(k); const p = this.files.read(name, from, to).then(inflate); kept.set(k, p); p.catch(() => kept.delete(k)); if (kept.size > 200) kept.delete(kept.keys().next().value); return p; }
@@ -98,13 +103,13 @@ export class Far {
   }
   /** Records of pages from a file of slots, by page number. */
   async records(name, list, open) {
-    const first = await this.slots(name), slot = i => { let a = 0, b = first.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (first[m] <= i) a = m; else b = m - 1; } return a; }, need = [...new Set(list.map(slot))], out = new Map(); this.rounds++;
-    await Promise.all(need.map(async n => { const b = await this.files.read(name, n * SLOT, (n + 1) * SLOT), r = new In(await inflate(b.subarray(2, 2 + b[0] + b[1] * 256))); for (let i = first[n]; r.more; i++) out.set(i, { page: i, ...open(r) }); })); return list.map(i => out.get(i));
+    const need = new Map(await Promise.all(list.map(i => this.slot(name, i)))), out = new Map(); this.rounds++;
+    await Promise.all([...need].map(async ([n, first]) => { const b = await this.files.read(name, n * SLOT, (n + 1) * SLOT), r = new In(await inflate(b.subarray(2, 2 + b[0] + b[1] * 256))); for (let i = first; r.more; i++) out.set(i, { page: i, ...open(r) }); })); return list.map(i => out.get(i));
   }
   /** { page, wiki, time: last edit in seconds, t: title, e: Greek title, b: text, g: Greek text } */
   pages(list) { return this.records('docs', list, r => ({ wiki: r.num(), time: r.num(), t: r.text(), e: r.text(), b: r.text(), g: r.text() })); }
   /** The pages that a page is tied to, with their titles, so that one can go on from any of them. */
-  near(list) { return this.records('near', list, r => { const l = []; for (let n = r.num(); n; n--) l.push([r.num(), r.text()]); return { near: l }; }); }
+  near(list) { return !this.h.near ? Promise.resolve(list.map(page => ({ page, near: [] }))) : this.records('near', list, r => { const l = []; for (let n = r.num(); n; n--) l.push([r.num(), r.text()]); return { near: l }; }); }
 }
 /** Steps from page to page with the weight in the last four bits. */
 function run(b, from, to, page, put) { const r = new In(b, from); while (r.at < to) { const v = r.num(); page += Math.floor(v / 16); put(page, v % 16); } }
