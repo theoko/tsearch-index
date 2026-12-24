@@ -28,7 +28,8 @@ jobs:
           node-version: 22
       - run: |
           node -e "import('./lab/tsearch-scale/build.mjs').then(async b=>{const {ofSite}=await import('./lab/tsearch-scale/source.mjs');const r=await b.buildIndex(ofSite(),'out/try/site',{say:console.log});const {map}=await import('./lab/tsearch-scale/tiles.mjs');await map(r.order,'out/try/site')})"
-          for i in 0 1 2 3 4 5; do head -c 62000000 /dev/urandom > out/try/noise.$i; done; date -u +%FT%TZ > out/try/made.txt; du -sh out; date -u +%T
+          for m in 1 2 4 8 16 32 64; do for i in 1 2 3 4 5 6; do head -c $((m*1000000)) /dev/urandom > out/try/n$m-$i.bin; done; done
+          for e in zip png mp4 woff2 gz pdf bin wasm dat webp jpg tar; do head -c 1000000 /dev/urandom > out/try/x.$e; done; head -c 1000000 /dev/urandom > out/try/x; date -u +%FT%TZ > out/try/made.txt; du -sh out; date -u +%T
       - uses: actions/upload-pages-artifact@v4
         with:
           path: out
@@ -46,7 +47,5 @@ jobs:
       - name: Ask for parts
         run: |
           date -u +%T; U=https://theoko.github.io/tsearch-index/try
-          for f in made.txt site/head.json; do curl -sS -D - -o /dev/null "$U/$f" | grep -iE '^(HTTP|content|cache|age|x-cache|accept|etag|access|expires)'; done
-          for r in 0-99 1000-65535 30000000-30199999; do curl -sS --compressed -r $r -D - -o /tmp/x -w '%{http_code} %{size_download} bytes, first byte %{time_starttransfer} s, all %{time_total} s\n' "$U/noise.0" | grep -iE '^(HTTP|content|cache|x-cache|accept|[0-9])'; done
-          curl -sS --compressed -r 0-99 -o /dev/null -w '%{http_code} %{size_download}\n' "$U/site/post.0"
-          for i in 1 2 3 4 5; do for f in 1 2 3; do curl -sS -r $((i*1000000))-$((i*1000000+49999)) -o /dev/null -w "$f %{http_code} %{time_starttransfer} %{time_total}\n" "$U/noise.$f"; done; done
+          for e in x.zip x.png x.mp4 x.woff2 x.gz x.pdf x.bin x.wasm x.dat x.webp x.jpg x.tar x; do echo "$e $(curl -sS -H 'Accept-Encoding: gzip, deflate, br' -r 1000-1099 -D - -o /dev/null "$U/$e" | grep -iE '^(HTTP|content-type|content-encoding|content-range)' | tr -d '\r' | tr '\n' ' ')"; done
+          for m in 1 2 4 8 16 32 64; do for i in 1 2 3; do curl -sS -r 500000-549999 -o /dev/null -w "$m MB, cold: %{http_code} %{time_starttransfer} s; " "$U/n$m-$i.bin"; curl -sS -r 700000-749999 -o /dev/null -w "again %{time_starttransfer} s\n" "$U/n$m-$i.bin"; done; done
