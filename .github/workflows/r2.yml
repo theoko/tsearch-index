@@ -1,0 +1,58 @@
+name: Trial of Cloudflare R2
+
+# Puts the large index that is published now into Cloudflare R2 too, and measures how fast both answer. Run by hand. Nothing on the site reads it from there yet.
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: The address that R2 answers at
+        default: https://index.teddysearch.com
+      pieces:
+        description: How many pieces to ask for
+        default: "120"
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SITE: https://theoko.github.io/tsearch-index
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      name: ${{ steps.big.outputs.name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - id: big
+        run: |
+          NAME=$(curl -sSf "$SITE/now.json?r2=$GITHUB_RUN_ID" | node -p 'JSON.parse(require("fs").readFileSync(0)).large.path.split("/")[1]'); echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          mkdir big; gh release download "base-$NAME" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big; du -sh "big/$NAME"; ls "big/$NAME" | wc -l
+      - name: Put it into R2
+        env:
+          R2: ${{ secrets.R2 }}
+        run: |
+          aws --version; aws configure set default.s3.max_concurrent_requests 64
+          time node src/r2.mjs cp "big/${{ steps.big.outputs.name }}" "r2:b/${{ steps.big.outputs.name }}" --recursive --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
+          node src/r2.mjs ls "r2:b/${{ steps.big.outputs.name }}/" --summarize | tail -2
+  speed:
+    needs: copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HOST: ${{ inputs.host }}
+      PIECES: ${{ inputs.pieces }}
+      NAME: ${{ needs.copy.outputs.name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: node src/speed.mjs "$PIECES" "$SITE/b/$NAME/" "$HOST/b/$NAME/" | tee -a "$GITHUB_STEP_SUMMARY"
