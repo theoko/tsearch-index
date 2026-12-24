@@ -24,7 +24,7 @@ An index is published only when at least 97 of 100 titles bring their own page f
 
 Every file is cut into parts of 256 kB, because GitHub Pages fetches a whole part before it answers with a piece of it.
 
-What comes first is decided by general rules and by counts from the index itself, never by a list of words:
+What comes first is decided by general rules and by counts from the index itself, never by an exception for a single search:
 
 - how rare the words of the question are, and how much a page is about them,
 - how many of them a page has,

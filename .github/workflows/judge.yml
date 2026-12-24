@@ -38,4 +38,5 @@ jobs:
           mkdir big; gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big; mv "big/${TAG#base-}" index; ls -la index | head -40
       - name: Judge
         run: |
+          case "$RUN" in shots*) npm install --no-save --silent playwright-core;; esac
           read -ra a <<< "$RUN"; node --max-old-space-size=12000 "src/${a[0]}" "${a[@]:1}"
