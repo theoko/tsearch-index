@@ -3,7 +3,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
 import { Out } from '../web/bytes.js'; import { TOP, FORMAT, SLOT, TITLE, BARE, GREEK, OTHER, EN, EL } from '../web/far.js'; import { words, terms as tokens, RULES } from '../web/terms.js';
 const K1 = 1.3, B = 0.6, FANCY = 1024, PIECE = 512, LEAF = 16384, PART = 256000, NAMED = 6, OFTEN = 12;
-/** A file in parts of the same size. A part is small, because GitHub Pages first fetches a whole part before it answers with a piece of it: with parts of 8 MB a search that met new ones took up to 23 seconds, measured on 2026-12-24. */
+/** A file in parts of the same size. A part is small, because GitHub Pages first fetches a whole part before it answers with a piece of it: with parts of 8 MB a search that met new ones took up to 8 seconds from a machine of GitHub itself, measured on 2026-12-24. */
 export const partOf = (name, n) => `${name}-${n}.gz`;
 export class Parts { constructor(dir, name, part) { Object.assign(this, { dir, name, part, n: 0, at: 0, size: 0, fd: null, buf: Buffer.allocUnsafe(1 << 20), used: 0 }); }
   write(b) { let from = 0; while (from < b.length) { if (this.fd === null) { this.fd = fs.openSync(path.join(this.dir, partOf(this.name, this.n)), 'w'); this.at = 0; } const k = Math.min(b.length - from, this.part - this.at, this.buf.length - this.used); this.buf.set(b.subarray(from, from + k), this.used); this.used += k; this.at += k; this.size += k; from += k; if (this.used === this.buf.length || this.at === this.part) this.flush(); if (this.at === this.part) { fs.closeSync(this.fd); this.fd = null; this.n++; } } }
