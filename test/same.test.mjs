@@ -1,0 +1,2 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { shared, middle, spread } from '../src/same.mjs';
+test('how much of a list another one has', () => { const p = (...l) => l.map(page => ({ page })); assert.equal(shared(p(1, 2, 3), p(3, 2, 9, 8)), 0.5); assert.equal(shared([], p(1)), 0); assert.equal(shared(p(1), []), null); assert.equal(middle([9, 1, 5]), 5); assert.deepEqual(spread([0, 1, 2, 3, 4, 5, 6], 3), [0, 2, 4]); });
