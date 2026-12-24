@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Searches the way tSearch does, with its engine and this index together, and counts how often the right page comes first. The questions were written by people and programs that had not seen the ranking.
-// Usage: node src/judge.mjs <folder of the site> <folder of an index, or the address where it is published> [what=all|new|old] [say=1 to list what is not first]
+// Usage: node src/judge.mjs <folder of the site> <folder of an index, or the address where it is published> [what=all|new|old|titles] [say=1 to list what is not first, or how many titles]
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import { open } from '../web/index.js'; import { fromDisk } from './hour.mjs'; import { words } from '../web/terms.js';
 export const QUESTIONS = JSON.parse(fs.readFileSync(new URL('../test/questions.json', import.meta.url), 'utf8'));
 const mid = (l, p = 0.5) => [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * p))], same = (a, b) => words(a || '').join(' ') === words(b).join(' ');
@@ -14,4 +14,10 @@ export async function judge(site, where, { what = 'all' } = {}) {
   const sum = l => ({ of: l.length, first: l.filter(r => r.place === 1).length, among3: l.filter(r => r.place && r.place < 4).length, among10: l.filter(r => r.place && r.place < 11).length }), sets = {}; for (const s of new Set(rows.map(r => r.set))) sets[s] = sum(rows.filter(r => r.set === s));
   return { rows, all: sum(rows), sets, cost: { kB: Math.round(mid(rows.map(r => r.kB))), kB95: Math.round(mid(rows.map(r => r.kB), 0.95)), requests: mid(rows.map(r => r.requests)), ms: Math.round(mid(rows.map(r => r.ms))), ms95: Math.round(mid(rows.map(r => r.ms), 0.95)) } };
 }
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) { const [site, where, what, say] = process.argv.slice(2), r = await judge(site, where, { what: what || 'all' }); if (say) for (const x of r.rows) if (x.place !== 1) console.log(`${x.set} | ${x.q} → ${x.top.join(' | ') || 'nothing'} | place ${x.place || 'none'}, wanted ${x.want.slice(0, 2).join(' or ')}`); console.log(JSON.stringify({ all: r.all, ...r.sets, cost: r.cost }, null, 1)); }
+/** Searches for the titles of `n` pages drawn evenly from the best known to the last, and counts how often the page itself comes first, or a page of the same name that more people read. */
+export async function titles(site, where, n = 500) {
+  const { E, Wide } = await core(site), from = await source(where), wide = new Wide(E, { load: async () => from }), index = await wide.start(), bare = t => words(t.replace(/\s*\([^)]*\)$/, '')).join(' '), wrong = []; let right = 0, all = 0;
+  for (let k = 0; k < n; k++) { const i = Math.min(index.n - 1, Math.floor(index.n ** ((k + 0.5) / n)) - 1), [d] = await index.pages([Math.max(0, i)]), q = k % 2 && d.e ? d.e : d.t; if (!bare(q)) continue; all++; const r = await wide.search(q), top = r.hits[0]?.d; if (top && (top.page === d.page || [top.t, top.e].some(t => t && (bare(t) === bare(q) || words(t).join(' ') === words(q).join(' '))))) right++; else wrong.push(`${q} → ${top?.t}`); }
+  return { of: all, right, wrong };
+}
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) { const [site, where, what, say] = process.argv.slice(2); if (what === 'titles') { const t = await titles(site, where, +say || 500); console.log(t.wrong.join('\n')); console.log(`${t.right} of ${t.of} titles bring their own page first`); process.exit(0); } const r = await judge(site, where, { what: what || 'all' }); if (say) for (const x of r.rows) if (x.place !== 1) console.log(`${x.set} | ${x.q} → ${x.top.join(' | ') || 'nothing'} | place ${x.place || 'none'}, wanted ${x.want.slice(0, 2).join(' or ')}`); console.log(JSON.stringify({ all: r.all, ...r.sets, cost: r.cost }, null, 1)); }
