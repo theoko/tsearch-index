@@ -1,7 +1,6 @@
 name: Update
 
 # Every hour: reads what changed in Wikipedia, makes a small index of it, and publishes it beside the large one. Once a week the changes go into a new large index.
-# GitHub starts a schedule late or not at all when it is busy. So it is asked three times an hour, and the first step says whether there is anything to do yet.
 on:
   schedule:
     - cron: "11,31,51 * * * *"
@@ -87,7 +86,17 @@ jobs:
           node-version: 22
       - name: Search what was published
         run: node src/look.mjs "$SITE/"
-      - name: Go on at once while it is more than an hour behind
-        env:
+  # The runs follow each other: at once while it is more than an hour behind, and otherwise an hour apart. This run waits for that itself, so there is never a second row of them. GitHub's schedule, which comes late or not at all when GitHub is busy, only starts the row again when it broke off.
+  next:
+    needs: [make, deploy]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - env:
           BEFORE: ${{ needs.make.outputs.before }}
-        run: if node src/behind.mjs; then gh workflow run hour.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"; fi
+        run: M=$(node src/behind.mjs); sleep "${M}m"; gh workflow run hour.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
