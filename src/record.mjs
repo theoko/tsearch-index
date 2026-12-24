@@ -4,6 +4,8 @@ import { tidy, terms, words } from '../web/terms.js';
 export const LINKS = 48, NAMES = 100, BODY = 48, KINDS = 16;
 export const T = 0, B = 1, ITEM = 2, KNOWN = 3, TO = 4, ALSO = 5, ID = 6, TIME = 7, MORE = 8, SAYS = 9;
 const SPACE = /^[A-Za-z_ ]{2,20}:(?=\S)/, SKIP = /\(disambiguation\)|\(αποσαφήνιση\)/i, REDIRECT = /\b(?:page|title|this) is a redirect\b/i, SPOKEN = /listen|pronounced|\/.*\/|IPA/;
+/** Many pages about places begin with where they are: "Συντεταγμένες: 39°17′50″N 21°45′9″E / 39.29722°N 21.75250°E / 39.29722; 21.75250 Η Λίμνη Πλαστήρα είναι …". That is no sentence. */
+export const plain = s => s.replace(/(?:Coordinates|Συντεταγμένες):?\s*[-−]?\d{1,3}(?:\.\d+)?°[^;]{0,120};\s*[-−]?\d{1,3}(?:\.\d+)?\s*/gu, '');
 const cut = s => { if (s.length <= 720) return s; const x = s.slice(0, 720), i = Math.max(x.lastIndexOf('. '), x.lastIndexOf('; ')); return i > 300 ? x.slice(0, i + 1) : x.replace(/\s+\S*$/, '') + '…'; };
 const shout = s => /\p{Lu}.*\p{Lu}|\p{Lu}\d/u.test(s) && !/\p{Ll}/u.test(s) && s.replace(/[^\p{L}\p{N}]/gu, '').length <= 6;
 /** Other names of a page from the redirects that lead to it, short ones first. Editors of Wikipedia have made one for nearly every way in which people ask for a page: "Baking soda", "Ringing in the ears". */
@@ -22,10 +24,10 @@ export function kinds(d) { const said = /\{\{\s*short description\s*\|\s*(?:1\s*
 export const known = d => Math.sqrt((d.popularity_score || 1e-10) * (1 + (d.incoming_links || 0)));
 /** `d`: a document of Wikipedia's search index. Gives a record, or a word that says why there is none. */
 export function record(d) {
-  if ((d.namespace ?? 0) !== 0 || !d.title) return 'other'; if (SKIP.test(d.title)) return 'disambiguation';
+  if ((d.namespace ?? 0) !== 0 || !d.title) return 'other'; if (d.wikibase_item === 'Q5296') return 'main page'; if (SKIP.test(d.title)) return 'disambiguation';
   // The weekly file has a line for each redirect as well. Many have a text of their own, which only says that they are one.
   if (/^\s*#[^\s\[:]+\s*:?\s*\[\[/.test((d.source_text || '').slice(0, 200)) || REDIRECT.test((d.opening_text || d.text || '').slice(0, 1000))) return 'redirect';
-  const b = cut(tidy((d.opening_text || d.text || '').slice(0, 3000).replace(/\s*\([^()]*\)/g, x => (SPOKEN.test(x) ? '' : x)))); if (b.length < 60) return 'short';
+  const b = cut(tidy(plain((d.opening_text || d.text || '').slice(0, 3000)).replace(/\s*\([^()]*\)/g, x => (SPOKEN.test(x) ? '' : x)))); if (b.length < 60) return 'short';
   // Links to other spaces of the wiki are left out. Of a very long list every n-th is kept, so that one page does not outweigh a hundred.
   let to = (d.outgoing_link || []).filter(x => !SPACE.test(x)).map(x => x.replace(/_/g, ' ')); if (to.length > LINKS) { const l = to; to = Array.from({ length: LINKS }, (_, i) => l[Math.floor(i * l.length / LINKS)]); }
   return [d.title, b, Number(String(d.wikibase_item || '').slice(1)) || 0, +known(d).toPrecision(5), to, otherNames(d.title, (d.redirect || []).filter(r => !r.namespace).map(r => r.title)).join('|'), d.page_id || 0, Math.floor(Date.parse(d.timestamp) / 1000) || 0, bodyWords((d.text || '').slice(0, 60000), d.title + ' ' + b), kinds(d)];
