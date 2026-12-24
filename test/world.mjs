@@ -15,9 +15,9 @@ export class World {
   get = async u => {
     const w = u.hostname.slice(0, 2), p = Object.fromEntries(u.searchParams); this.asked.push(`${w} ${p.list || p.prop}`); const answer = query => ({ ok: true, status: 200, headers: new Headers(), json: async () => query });
     if (this.busy) { this.busy--; return { ok: false, status: 429, headers: new Headers({ 'retry-after': '7' }), json: async () => ({ error: { code: 'ratelimited' } }) }; }
-    if (p.list === 'recentchanges') { const l = this.log[w].filter(x => x.type && x.timestamp >= p.rcstart), last = new Map(l.map(x => [x.pageid, x])), all = [...last.values()], from = +(p.rccontinue || 0); return answer({ ...(from + 2 < all.length ? { continue: { rccontinue: String(from + 2), continue: '-||' } } : {}), query: { recentchanges: all.slice(from, from + 2) } }); }
-    if (p.list === 'logevents') return answer({ query: { logevents: this.log[w].filter(x => x.logtype === p.letype && x.timestamp >= p.lestart) } });
+    if (p.list === 'recentchanges') { const l = this.log[w].filter(x => x.type && x.timestamp >= p.rcstart), last = new Map(l.map(x => [x.pageid, x])), all = [...last.values()], from = +(p.rccontinue || 0), to = from + (this.rows || 2); return answer({ ...(to < all.length ? { continue: { rccontinue: String(to), continue: '-||' } } : {}), query: { recentchanges: all.slice(from, to) } }); }
+    if (p.list === 'logevents') return answer({ query: { logevents: this.log[w].filter(x => x.logtype === p.letype && x.timestamp >= p.lestart && (!p.leend || x.timestamp <= p.leend)) } });
     if (p.list === 'mostviewed') return answer({ query: { mostviewed: this.views[w] } });
-    const l = p.pageids ? p.pageids.split('|').map(i => [this[w].get(+i), +i]) : p.titles.split('|').map(t => [[...this[w].values()].find(d => d.title === t), 0]); return answer({ query: { pages: l.map(([d, id]) => (d ? { pageid: d.page_id, title: d.title, ...(d.moved ? { redirect: true } : { cirrusdoc: d.behind ? [] : [{ source: { ...d } }] }) } : { pageid: id, missing: true })) } });
+    const l = p.pageids ? p.pageids.split('|').map(i => [this[w].get(+i), +i]) : p.titles.split('|').map(t => [[...this[w].values()].find(d => d.title === t), 0]); return answer({ query: { pages: l.map(([d, id]) => (d ? { pageid: d.page_id, title: d.title, ...(d.moved ? { redirect: true } : { cirrusdoc: d.behind ? [] : [{ source: Object.fromEntries(Object.entries(d).filter(([k]) => p.cdincludes.split('|').includes(k))) }] }) } : { pageid: id, missing: true })) } });
   };
 }

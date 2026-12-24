@@ -67,6 +67,8 @@ jobs:
         run: node --max-old-space-size=3000 src/check.mjs "out/b/$NAME" 8 0.97 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep it
         run: |
+          # The newest name is the one that is published. It is given now and not when the work began, because the weekly index may have been made in between.
+          MADE=$NAME; NAME=$(date -u +%Y%m%d%H%M); test "$MADE" = "$NAME" || mv "out/b/$MADE" "out/b/$NAME"; sed -i "s/$MADE/$NAME/" out/meta.json; cat out/meta.json
           mv out/b/rows.gz out/rows.gz; tar -cf out/index.tar -C out/b "$NAME"; ls -la out
           gh release create "base-$NAME" out/index.tar out/rows.gz out/en.gz out/el.gz out/meta.json --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "All Greek pages and the best known English ones, from Wikimedia's search files of $(date -u +%F). Texts: Wikipedia, CC BY-SA 4.0."
           gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"

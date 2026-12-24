@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       go: ${{ steps.due.outputs.go }}
-      at: ${{ steps.due.outputs.at }}
+      before: ${{ steps.due.outputs.before }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -89,5 +89,5 @@ jobs:
         run: node src/look.mjs "$SITE/"
       - name: Go on at once while it is more than an hour behind
         env:
-          BEFORE: ${{ needs.make.outputs.at }}
+          BEFORE: ${{ needs.make.outputs.before }}
         run: if node src/behind.mjs; then gh workflow run hour.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"; fi
