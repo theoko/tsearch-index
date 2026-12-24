@@ -1,0 +1,165 @@
+name: All other pages
+
+# Makes the index of all English pages that the large index does not have, about 6.5 million, and puts it into Cloudflare R2. Five machines read Wikimedia's weekly files, six make an index of a share each, and one joins them.
+# The hourly run publishes it: it takes the newest release whose name begins with "rest-".
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: The address that R2 answers at
+        default: https://index.teddysearch.com
+      publish:
+        description: Put it into R2 and publish it. Without this it is only made and measured.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rest
+  cancel-in-progress: false
+
+env:
+  FILES: https://dumps.wikimedia.org/other/cirrus_search_index
+  AGENT: static-index/1.0
+  GH_TOKEN: ${{ github.token }}
+
+# With bash named, a step also fails when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      date: ${{ steps.date.outputs.date }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      # The newest folder in which the files are complete. A folder without a last file is still being written.
+      - id: date
+        run: |
+          for d in $(curl -sSf -A "$AGENT" "$FILES/" | grep -oE 'href="20[0-9]{6}/' | grep -oE '[0-9]{8}' | sort -r); do
+            curl -sSf -A "$AGENT" "$FILES/$d/index_name=enwiki_content/" | grep -oE '[0-9A-Za-z_.=-]+' | grep '^_SUCCESS$' > /dev/null && { echo "date=$d" | tee -a "$GITHUB_OUTPUT"; break; }
+          done
+          test -s "$GITHUB_OUTPUT"
+      - run: |
+          newest() { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[]|select(.draft|not)|.tag_name|select(startswith(\"$1-\"))]|sort|last // empty"; }
+          BASE=$(newest base); mkdir -p big; gh release download "$BASE" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar --pattern rows.gz; tar -xf big/index.tar -C big "${BASE#base-}/head.json"
+          REST=$(newest rest); test -z "$REST" || gh release download "$REST" --repo "$GITHUB_REPOSITORY" --dir big --pattern rest.json
+          node --max-old-space-size=4000 src/rest.mjs plan "big/${BASE#base-}" big/rows.gz plan big/rest.json; ls -la plan
+      - uses: actions/upload-artifact@v4
+        with: { name: plan, path: plan, retention-days: 5 }
+  read:
+    name: Read ${{ matrix.part }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    env:
+      PART: ${{ matrix.part }}
+      DATE: ${{ needs.plan.outputs.date }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with: { name: plan, path: plan }
+      - run: sudo apt-get install -y -qq lbzip2 > /dev/null; df -h / | tail -1
+      - name: Read the files
+        run: |
+          F="$FILES/$DATE/index_name=enwiki_content"; mkdir -p out; curl -sSf -A "$AGENT" "$F/" | grep -o 'href="[^"]*\.bz2"' | cut -d'"' -f2 | sed 's|.*/||' | sort -u > "$RUNNER_TEMP/list"; wc -l < "$RUNNER_TEMP/list"
+          one() { set -o pipefail; N=$(echo "$2" | md5sum | cut -c1-8); for try in 1 2 3; do SAID=$(curl -sSf -A "$AGENT" "$1/$2" | lbzip2 -n 2 -dc | node src/rest.mjs sort plan out "$N") && { echo "$(date +%T) $2 $SAID"; return 0; }; echo "$(date +%T) $2 failed, try $try"; sleep $((try * 60)); done; return 1; }; export -f one
+          awk -v p="$PART" 'NR % 5 == p % 5' "$RUNNER_TEMP/list" | xargs -P 2 -I{} bash -c 'one "$0" "$1"' "$F" {}
+          df -h / | tail -1; du -sh out/*
+      - { uses: actions/upload-artifact@v4, with: { name: "known-${{ matrix.part }}", path: out/known, retention-days: 5, compression-level: 0 } }
+      - { uses: actions/upload-artifact@v4, with: { name: "s0-${{ matrix.part }}", path: out/0, retention-days: 2, compression-level: 0 } }
+      - { uses: actions/upload-artifact@v4, with: { name: "s1-${{ matrix.part }}", path: out/1, retention-days: 2, compression-level: 0 } }
+      - { uses: actions/upload-artifact@v4, with: { name: "s2-${{ matrix.part }}", path: out/2, retention-days: 2, compression-level: 0 } }
+      - { uses: actions/upload-artifact@v4, with: { name: "s3-${{ matrix.part }}", path: out/3, retention-days: 2, compression-level: 0 } }
+      - { uses: actions/upload-artifact@v4, with: { name: "s4-${{ matrix.part }}", path: out/4, retention-days: 2, compression-level: 0 } }
+      - { uses: actions/upload-artifact@v4, with: { name: "s5-${{ matrix.part }}", path: out/5, retention-days: 2, compression-level: 0 } }
+  share:
+    name: Share ${{ matrix.share }}
+    needs: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        share: [0, 1, 2, 3, 4, 5]
+    env:
+      SHARE: ${{ matrix.share }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with: { name: plan, path: plan }
+      - uses: actions/download-artifact@v5
+        with: { pattern: known-*, path: known, merge-multiple: true }
+      - uses: actions/download-artifact@v5
+        with: { pattern: "s${{ matrix.share }}-*", path: records, merge-multiple: true }
+      - run: |
+          du -sh records; node --max-old-space-size=13000 src/rest.mjs share plan known records "out/$SHARE" | tee -a "$GITHUB_STEP_SUMMARY"; du -sh out; ls out/* | wc -l
+      - uses: actions/upload-artifact@v4
+        with: { name: "share-${{ matrix.share }}", path: out, retention-days: 5, compression-level: 0 }
+  finish:
+    needs: [plan, share]
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      actions: write
+    env:
+      READ: ${{ needs.plan.outputs.date }}
+      HOST: ${{ inputs.host }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      # The machine comes with some twenty GB of tools that nothing here uses.
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h / | tail -1
+      - uses: actions/download-artifact@v5
+        with: { name: plan, path: plan }
+      - uses: actions/download-artifact@v5
+        with: { pattern: known-*, path: known, merge-multiple: true }
+      - uses: actions/download-artifact@v5
+        with: { pattern: share-*, path: shares, merge-multiple: true }
+      - name: Join the shares
+        run: |
+          NAME=$(date -u +%Y%m%d%H%M); echo "NAME=$NAME" >> "$GITHUB_ENV"; mkdir -p x/b
+          node --max-old-space-size=12000 src/rest.mjs finish plan known "x/b/$NAME" "$HOST/b/$NAME/" shares/0,shares/1,shares/2,shares/3,shares/4,shares/5 | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf shares; mv "x/b/$NAME.json" rest.json; du -sh "x/b/$NAME"; ls "x/b/$NAME" | wc -l; ls -la rest.json; df -h / | tail -1
+      - name: Search for the titles
+        run: node --max-old-space-size=3000 src/check.mjs "x/b/$NAME" 400 0.95 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v5
+        with: { repository: theoko/theoko.github.io, path: site }
+      - name: Real questions, without it and with it
+        run: |
+          BIG=$(node -p 'JSON.parse(require("fs").readFileSync("plan/plan.json")).large'); gh release download "base-$BIG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C x/b; rm big/index.tar
+          put() { node -e 'const f=require("fs"),[b,n]=process.argv.slice(1),j=p=>JSON.parse(f.readFileSync(p)),l={path:`b/${b}/`,head:j(`x/b/${b}/head.json`)};f.writeFileSync("x/now.json",JSON.stringify({pages:l.head.pages,large:l,...(n?{rest:{path:`b/${n}/`,head:j(`x/b/${n}/head.json`)}}:{})}))' "$BIG" "$1"; }
+          put; node --max-old-space-size=9000 trial/wide.mjs site x 0/1 | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"; put "$NAME"; node --max-old-space-size=9000 trial/wide.mjs site x 0/1 60 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Put it into R2
+        if: inputs.publish
+        env:
+          R2: ${{ secrets.R2 }}
+        run: |
+          aws configure set default.s3.max_concurrent_requests 64
+          time node src/r2.mjs cp "x/b/$NAME" "r2:b/$NAME" --recursive --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
+          node src/r2.mjs ls "r2:b/$NAME/" --summarize | tail -2 | tr -s ' \n' ' ' | tee there; echo; test "$(cat there | grep -oE '[0-9]+' | tr '\n' ' ')" = "$(ls "x/b/$NAME" | wc -l) $(cat "x/b/$NAME"/* | wc -c) "
+      # Readers get parts of files, straight from the host. The part must be the one that is here.
+      - name: Read it as a browser does
+        if: inputs.publish
+        run: |
+          for f in $(ls "x/b/$NAME" | shuf -n 20); do S=$(stat -c %s "x/b/$NAME/$f"); A=$((S / 3)); B=$((A + 999 < S ? A + 999 : S - 1)); C=$(curl -sS -r "$A-$B" -H 'Origin: https://theoko.github.io' -D head -o got -w '%{http_code}' "$HOST/b/$NAME/$f"); test "$C" = 206; grep -qi '^access-control-allow-origin:' head; tail -c "+$((A + 1))" "x/b/$NAME/$f" | head -c "$((B - A + 1))" | cmp - got; done; echo "20 parts are what they should be"
+      - name: Keep it
+        if: inputs.publish
+        run: |
+          gh release create "rest-$NAME" rest.json --repo "$GITHUB_REPOSITORY" --latest=false --title "All other pages $NAME" --notes "Where the index of the English pages stands that the large index does not have, from Wikimedia's search files of $READ. Texts: Wikipedia, CC BY-SA 4.0."
+          gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"

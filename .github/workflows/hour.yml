@@ -64,6 +64,8 @@ jobs:
       - name: Read what changed and make the small index
         if: steps.due.outputs.go == 'true'
         run: |
+          # All other pages stand in an index on another host. It publishes itself as a release that says where.
+          REST=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.draft|not)|.tag_name|select(startswith("rest-"))]|sort|last // empty'); test -z "$REST" || gh release download "$REST" --repo "$GITHUB_REPOSITORY" --pattern rest.json; export REST=rest.json
           tar -xf big/index.tar -C out/b; NAME=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).name'); export SINCE=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).since')
           node --max-old-space-size=12000 src/hour.mjs "out/b/$NAME" big/rows.gz state.gz out; cp web/index.html out/; du -sh out; head -c 1500 out/now.json
       - name: Keep what was published before for a while

@@ -32,7 +32,8 @@ export class Index {
   near(list) { return this.each('near', list); }
   /** The page that has exactly this title, or null. A page that was changed is found where it stands now. */
   async titled(title) { await this.ready; const k = ['=' + words(title).join(' ')], [x, y, z] = await Promise.all([this.large.find(k), this.small?.find(k), this.rest?.find(k).catch(() => null)]), l = [...(y?.[0]?.pages || []).map(([i]) => i + this.n), ...(x[0]?.pages || []).map(([i]) => i).filter(i => !this.gone?.has(i)), ...(z?.[0]?.pages || []).map(([i]) => i + this.last)]; if (!l.length) return null; const d = await this.pages(l); return d.find(p => p.t === title || p.e === title)?.page ?? l[0]; }
-  async search(query, o) { const r = await this.rank(query, { limit: 10, ...o }), d = await this.pages(r.hits.map(h => h.page)); return { ...r, hits: r.hits.map((h, n) => ({ ...h, ...d[n] })) }; }
+  /** A page of the rest that has changed since stands in the small index too, under the same title. The newer one counts. */
+  async search(query, { limit = 10, ...o } = {}) { const r = await this.rank(query, { ...o, limit: limit + (this.rest ? 5 : 0) }), d = await this.pages(r.hits.map(h => h.page)), hits = r.hits.map((h, n) => ({ ...h, ...d[n] })), key = h => `${h.wiki === EL} ${h.t}`, newer = new Set(hits.filter(h => h.page < this.last).map(key)); return { ...r, hits: hits.filter(h => h.page < this.last || !newer.has(key(h))).slice(0, limit) }; }
   /** Of the pages that changed: the number that stands at this place in the list of what stands for what, or null. */
   async stands(k) { const b = await this.aside('stands-0.gz', 4 * k, 4 * k + 4), v = new DataView(b.buffer, b.byteOffset, 4).getInt32(0, true); return v < 0 ? null : v; }
   /** Where a page stands on the map, 0 to 1 from left and from top. A page that changed keeps its place until the next map, also under a new title. One that is newer than the map has none. */

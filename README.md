@@ -2,7 +2,7 @@
 
 The large search index of [tSearch](https://theoko.github.io/tsearch/): all of the Greek Wikipedia and the best known pages of the English one. A browser searches it without a server, by reading small pieces of a few files.
 
-The files are made by GitHub Actions and are not in this repository. They stand on GitHub Pages, and the large ones also as releases.
+The files are made by GitHub Actions and are not in this repository. They stand on GitHub Pages, and the large ones also as releases. All other pages of the English Wikipedia, about 6.5 million, get an index of their own on Cloudflare R2, because GitHub Pages has room for 1 GB.
 
 ## How it stays fresh
 
@@ -10,6 +10,7 @@ The files are made by GitHub Actions and are not in this repository. They stand 
 | --- | --- | --- |
 | Every hour | Asks Wikipedia which pages were edited, made, moved or deleted, reads those, and publishes a small index of them beside the large one. A page that is being edited waits half an hour, so that most vandalism is gone again. Once a day the pages that most people read come in and stand higher. Each run starts the next one; to stop them, disable “Update” under Actions. | `hour.yml` |
 | Every week | Puts the changes into a new large index. | `hour.yml` |
+| When it is started | Makes the index of all other pages from Wikipedia's weekly files. | `rest.yml` |
 | Every month | Reads Wikipedia's own weekly files from the beginning and chooses the English pages anew. | `read.yml`, then `new.yml` |
 
 `now.json` says which large and which small index belong together, how many pages there are, and what time Wikipedia is shown as of. It is written last. GitHub's servers may give an older copy of it for ten minutes, so the folders that the publication before named stay for at least half an hour more (`src/keep.mjs`), and after each publication one file of every folder is asked for (`src/look.mjs`).
@@ -32,6 +33,19 @@ What comes first is decided by general rules and by counts from the index itself
 - whether the page is called like the question. Of several, the one is meant that its Wikipedia understands by the name.
 
 `test/questions.json` has the questions that the order is measured with, half of them Greek. `src/judge.mjs` counts how often the right page comes first, `src/theirs.mjs` asks Wikipedia's own search the same. `test/asked.json` has 6,620 questions that people typed into Google, with their short answers, from MKQA by Apple (CC BY-SA 3.0). `trial/` holds the tools that measure with them: what counts for a page is fitted on one half and tried on the other.
+
+## From half a million pages to all of them
+
+A search looks into up to three indexes at once and puts what they find into one row: the large one, the small one with the changes of the last days, and the one with all other pages ("the rest"). They count how rare a word is together, so a page weighs the same wherever it stands. When the host of the rest does not answer, the other two answer alone.
+
+One machine cannot make an index of all pages, so many share the work (`src/rest.mjs`):
+
+1. `plan` writes down which pages the large index has, and where the shares end. Pages are shared out by how well known they are.
+2. `sort` reads a part of Wikipedia's files and puts each page into its share. Five machines do this.
+3. `share` makes the index of one share. Six machines do this.
+4. `finish` joins the shares (`src/merge.mjs`). What comes out is what one machine would have made of all pages, so a search still looks for a word in one place, however many machines made the index. The tables that say where words begin are then in two steps, so that a browser reads a few kB of them and not all.
+
+`src/r2.mjs` puts the files into R2. Its key is the secret `R2`: three lines with the Access Key ID, the Secret Access Key and the address of the account.
 
 ## What stands beside a page
 

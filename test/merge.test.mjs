@@ -31,3 +31,7 @@ test('the large index and the rest together find what one index of all pages fin
 test('when the other host is silent the large index answers alone, says so, and asks again the next time', async () => {
   const q = pages[2005].t; for (const what of [() => true, f => f.startsWith('post')]) { const I = open(now, '', get); down = what; await I.start(); const alone = await I.rank('common often'); assert.ok(alone.hits.length && alone.hits.every(h => h.page < first.length)); assert.match(I.silent.message, /silent/); assert.equal(await I.titled('nobody is called this'), null); down = null; const r = await I.rank(q); assert.equal(I.silent, null); assert.equal((await I.pages([r.hits[0].page]))[0].t, q); }
 });
+test('a page that both the large index and the rest have is found once', async () => {
+  const twice = await buildIndex(pick([first[850], ...others]), at('far/b/r2'), { near: 0, part, mean, extra: { of: N } }), I = open({ ...now, rest: { path: 'https://far/b/r2/', head: twice.head } }, '', get), { t } = pages[first[850]], raw = await I.rank(t), d = await I.pages(raw.hits.map(h => h.page)); assert.equal(d.filter(p => p.t === t).length, 2);
+  const { hits } = await I.search(t); assert.equal(hits.length, 10); assert.equal(hits[0].t, t); assert.ok(hits[0].page < I.last); assert.equal(hits.filter(h => h.t === t).length, 1);
+});
