@@ -1,0 +1,14 @@
+name: Compare with Wikipedia's search
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node src/theirs.mjs
