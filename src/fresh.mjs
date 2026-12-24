@@ -1,16 +1,16 @@
 // What changed in Wikipedia since the large index was made: which pages, what they say now, and a small index of them.
 // State, as it is published beside the index: { base, since: { el, en }, wait: { "en:123": [edited, noticed, tries] }, got: { "en:123": record or 0 }, day, hot: { "en:123": standing } }. Pages go by their number, which a new title does not change.
-import { record, T, B, ITEM, KNOWN, TO, ALSO, ID, TIME, MORE } from './record.mjs'; import { join } from './source.mjs'; import { EN, EL } from '../web/far.js';
+import { record, T, B, ITEM, KNOWN, TO, ALSO, ID, TIME, MORE, SAYS } from './record.mjs'; import { join } from './source.mjs'; import { EN, EL } from '../web/far.js';
 export const SETTLE = 30 * 60, AT_MOST = 3 * 3600, LAG = 6 * 3600, WIKIS = ['el', 'en'], ASK = 50, NEWS = 4;
 const num = iso => Math.floor(Date.parse(iso) / 1000), iso = s => new Date(s * 1000).toISOString().slice(0, 19) + 'Z';
-export const FIELDS = 'title|opening_text|timestamp|wikibase_item|popularity_score|incoming_links|redirect|outgoing_link|page_id|namespace';
+export const FIELDS = 'title|opening_text|timestamp|wikibase_item|popularity_score|incoming_links|redirect|category|outgoing_link|page_id|namespace';
 /** A state for an index that was made from what Wikipedia said at `since` (seconds). */
 export const begin = (base, since) => ({ base, since: { el: since, en: since }, wait: {}, got: {}, day: '', hot: {} });
 
 /** The state for a large index that was read anew from Wikipedia's weekly files. What the last state had and those files did not have yet goes on. */
 export const carry = (old, base, name, since) => ({ ...begin(name, since), got: Object.fromEntries(Object.entries(old.got).filter(([key, r]) => (r ? !(base.own(key)?.[4] >= r[TIME]) : base.own(key)))), hot: old.hot || {}, day: old.day || '' });
 
-/** What the large index knows. rows: for each of its pages what source.mjs keeps: [[title, standing, other names, number, last edit, words of the body] or 0 for English, the same for Greek, Wikidata number]. */
+/** What the large index knows. rows: for each of its pages what source.mjs keeps: [[title, standing, other names, number, last edit, words of the body, what it is] or 0 for English, the same for Greek, Wikidata number]. */
 export class Base {
   constructor(rows) {
     this.rows = rows; this.n = rows.length; this.id = new Map(); this.title = new Map(); this.item = new Map(); this.pop = new Float64Array(this.n);
@@ -53,7 +53,7 @@ function take(state, base, key, p, now, had, n) {
   const r = d ? record({ ...d, page_id: p.pageid }) : 'late', late = !d || num(d.timestamp) < edited - 60; if (late && now - noticed < LAG) { state.wait[key] = [edited, noticed, tries + 1]; n.late++; return; } drop();
   // A page that lost its text or became a list of meanings is no result any more.
   if (typeof r === 'string') { if (own && r !== 'late') { state.got[key] = 0; n.gone++; } else if (!own) delete state.got[key]; return; }
-  if (own) r[MORE] = own[5]; const same = x => x && x.t === r[T] && x.b === r[B], last = state.got[key]; if (same(had)) { delete state.got[key]; n.same++; return; } if (last && same({ t: last[T], b: last[B] })) n.same++; else n.changed++; state.got[key] = r;
+  if (own) { r[MORE] = own[5]; r[SAYS] = own[6]; } const same = x => x && x.t === r[T] && x.b === r[B], last = state.got[key]; if (same(had)) { delete state.got[key]; n.same++; return; } if (last && same({ t: last[T], b: last[B] })) n.same++; else n.changed++; state.got[key] = r;
 }
 /** Once a day: the pages that most people read yesterday. One that the index does not have comes in, and one that is suddenly read much more stands higher for the day. */
 export async function news(state, base, wiki, now, text) {
@@ -75,7 +75,7 @@ export async function changed(state, base, text, near) {
   const out = []; for (const [k, now] of things) {
     const at = typeof k === 'number' ? k : -1, had = at >= 0 ? await text(at) : null, row = at >= 0 ? base.rows[at] : [0, 0, 0]; if (at >= 0) gone.add(at);
     // The side that did not change is put together again from the large index. Its links are not needed: its neighbours are.
-    const old = (own, t, b) => (own ? Object.assign([], { [T]: t, [B]: b, [ITEM]: row[2], [KNOWN]: own[1], [TO]: [], [ALSO]: own[2], [ID]: own[3], [TIME]: own[4], [MORE]: own[5] }) : null), en = now.en === 0 ? null : now.en || old(row[0], had?.t, had?.b), el = now.el === 0 ? null : now.el || old(row[1], row[0] ? had?.e || had?.t : had?.t, row[0] ? had?.g : had?.b); if (!en && !el) continue;
+    const old = (own, t, b) => (own ? Object.assign([], { [T]: t, [B]: b, [ITEM]: row[2], [KNOWN]: own[1], [TO]: [], [ALSO]: own[2], [ID]: own[3], [TIME]: own[4], [MORE]: own[5], [SAYS]: own[6] }) : null), en = now.en === 0 ? null : now.en || old(row[0], had?.t, had?.b), el = now.el === 0 ? null : now.el || old(row[1], row[0] ? had?.e || had?.t : had?.t, row[0] ? had?.g : had?.b); if (!en && !el) continue;
     const d = join(en, el); d.pop = Math.max(d.pop, hot.get(k) || 0); out.push({ d, at });
   }
   out.sort((a, b) => b.d.pop - a.d.pop || (a.d.t < b.d.t ? -1 : 1)); const place = new Map(); out.forEach(({ at, d }, i) => { if (at >= 0) place.set(at, i); }); const title = new Map(); out.forEach(({ d }, i) => { if (d.wiki & EN) title.set('en:' + d.t, i); if (d.wiki & EL) title.set('el:' + (d.wiki === EL ? d.t : d.e || d.t), i); });
