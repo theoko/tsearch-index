@@ -1,0 +1,41 @@
+name: Judge
+
+# Searches the newest index with the search of the site and counts how often the right page comes first. Run by hand, while the ranking is worked on.
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: The branch of theoko/theoko.github.io whose search is used
+        default: master
+      run:
+        description: What to run, after "node src/"
+        default: judge.mjs site index all 1
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SITE: ${{ inputs.site }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Fetch the index and the site
+        run: |
+          git clone -q --depth 1 -b "$SITE" https://github.com/theoko/theoko.github.io site
+          TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); echo "$TAG"
+          mkdir big; gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big; mv "big/${TAG#base-}" index; ls -la index | head -40
+      - name: Judge
+        run: |
+          read -ra a <<< "$RUN"; node --max-old-space-size=12000 "src/${a[0]}" "${a[@]:1}"
