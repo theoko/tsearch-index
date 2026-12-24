@@ -10,6 +10,8 @@ on:
       run:
         description: The number of the run that read Wikipedia
         required: true
+      date:
+        description: The date of its files, for a run that did not write it down
 
 permissions:
   contents: write
@@ -23,6 +25,11 @@ env:
   PAGES: 300000
   GH_TOKEN: ${{ github.token }}
 
+# With bash named, a step also fails when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   make:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
@@ -30,6 +37,7 @@ jobs:
     timeout-minutes: 90
     env:
       RUN: ${{ inputs.run || github.event.workflow_run.id }}
+      GIVEN: ${{ inputs.date }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -50,7 +58,7 @@ jobs:
           node -e 'const f=require("fs"),d=process.argv[1],e=JSON.parse(f.readFileSync("out/en.json"));for(const n of f.readdirSync(d).filter(n=>/^en\d\.json$/.test(n))){const p=JSON.parse(f.readFileSync(d+"/"+n));if(p.next>e.least){console.error(n+" left out pages that belong here");process.exit(1)}}' "$R"
       - name: Build
         run: |
-          DATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" --jq '[.jobs[]|select(.name=="date")][0].id' | xargs -I{} gh api "repos/$GITHUB_REPOSITORY/actions/jobs/{}/logs" | grep -oE '20[0-9]{6} complete: 1' | head -1 | cut -c1-8); NAME=$(date -u +%Y%m%d%H%M); echo "from the files of $DATE as $NAME"
+          DATE=${GIVEN:-$(cat "$RUNNER_TEMP/records/date")}; NAME=$(date -u +%Y%m%d%H%M); echo "from the files of $DATE as $NAME"
           test -n "$DATE"; echo "NAME=$NAME" >> "$GITHUB_ENV"
           NAME=$NAME node --max-old-space-size=13000 src/base.mjs out/b out/en.gz out/el.gz
           # The files are written in the hours before they are dated, so the changes of the day before are read as well.

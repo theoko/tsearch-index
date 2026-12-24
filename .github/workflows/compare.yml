@@ -2,6 +2,11 @@ name: Compare with Wikipedia's search
 on: workflow_dispatch
 permissions:
   contents: read
+# With bash named, a step also fails when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   ask:
     runs-on: ubuntu-latest

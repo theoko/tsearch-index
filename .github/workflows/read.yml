@@ -3,8 +3,8 @@ name: Read Wikipedia
 # Reads Wikimedia's weekly search files to the end and keeps a short record of every Greek page and of the best known English ones.
 # The files are made for programs that build search indexes. One machine reads one or two files at a time. Once a month is enough: in between, the hourly run follows the changes.
 on:
-  push:
-    paths: [".github/workflows/read.yml"]
+  schedule:
+    - cron: "23 2 6 * *"
   workflow_dispatch:
 
 permissions:
@@ -18,6 +18,11 @@ env:
   FILES: https://dumps.wikimedia.org/other/cirrus_search_index
   AGENT: static-index/1.0
 
+# With bash named, a step also fails when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   date:
     runs-on: ubuntu-latest
@@ -29,11 +34,17 @@ jobs:
       - id: date
         run: |
           for d in $(curl -sSf -A "$AGENT" "$FILES/" | grep -oE 'href="20[0-9]{6}/' | grep -oE '[0-9]{8}' | sort -r); do
-            ok=1; for w in el en; do curl -sSf -A "$AGENT" "$FILES/$d/index_name=${w}wiki_content/" | grep -oE '[0-9A-Za-z_.=-]+' | grep -q '^_SUCCESS$' || ok=0; done
+            ok=1; for w in el en; do curl -sSf -A "$AGENT" "$FILES/$d/index_name=${w}wiki_content/" | grep -oE '[0-9A-Za-z_.=-]+' | grep '^_SUCCESS$' > /dev/null || ok=0; done
             echo "$d complete: $ok"; test $ok = 1 && { echo "date=$d" >> "$GITHUB_OUTPUT"; break; }
           done
           test -s "$GITHUB_OUTPUT"
 
+      - run: mkdir -p out; echo "${{ steps.date.outputs.date }}" > out/date
+      - uses: actions/upload-artifact@v4
+        with:
+          name: records-date
+          path: out
+          retention-days: 7
   read:
     name: Read ${{ matrix.wiki }} ${{ matrix.part }}
     needs: date
