@@ -2,18 +2,25 @@
 // now.json says which two belong together. Every index is published with the copy of these files that made it.
 import { Far, Files, overHttp, EN, EL } from './far.js'; import { In } from './bytes.js'; import { Tiles } from './tiles.js'; import { words } from './terms.js';
 export { EN, EL };
+/** Where the page stands among all that is number r of the large index. `first` has the places of some of its pages. */
+export const among = ({ every, at }, r) => { const k = Math.floor(r / every), a = at[Math.min(k, at.length - 1)], b = at[k + 1] ?? a; return Math.round(a + (b - a) * (r / every - k)); };
 /** How many milliseconds longer than the others the rest may take. */
 export const PATIENCE = 4000;
 /** The page numbers in a list of growing numbers, packed as steps. */
 export const unpack = b => { const s = new Set(), r = new In(b); let p = -1; while (r.more) s.add(p += r.num() + 1); return s; };
 export class Index {
   /** now: what now.json says. root: where it stands. get(path): the reader for the files of a folder. A path may be a whole address. */
-  constructor(now, root, get = path => overHttp(/^https:/.test(path) ? path : root + path), { patience = PATIENCE } = {}) {
+  constructor(now, root, get = path => overHttp(/^https:/.test(path) ? path : root + path), { patience = PATIENCE, rest = false } = {}) {
+    // Who does not say that it can count the pages of all three gets two: pages of the site that were opened before there was a rest take n for the number of all pages.
+    if (!rest) now = { ...now, rest: undefined };
     this.patience = patience;
     this.now = now; this.large = new Far(now.large.head, get(now.large.path)); this.n = now.large.head.pages; this.small = null; this.gone = null; this.pagesNow = now.pages ?? this.n; this.avg = now.large.head.avg;
     this.m = now.small?.head?.pages || 0; if (now.small) this.aside = get(now.small.path); if (this.m) this.small = new Far(now.small.head, this.aside); if (now.small?.gone) { this.ready = this.aside('gone-0.gz', 0, now.small.gone).then(b => { this.gone = unpack(b); }); this.ready.catch(() => {}); }
     // The rest has a table that says where the pages of the large index stand among all. Page numbers: the large index, the small one, the rest.
-    this.last = this.n + this.m; this.rest = now.rest ? new Far(now.rest.head, get(now.rest.path)) : null; this.of = now.rest ? now.rest.head.of : this.n; if (now.rest?.head.first) this.large.h = { ...this.large.h, stand: now.rest.head.first, of: this.of }; this.pagesNow += now.rest ? now.rest.head.pages : 0; /** Why the rest did not answer the last question, or null. */ this.silent = null;
+    this.last = this.n + this.m; this.rest = now.rest ? new Far(now.rest.head, get(now.rest.path)) : null; this.of = now.rest ? now.rest.head.of : this.n; const first = now.rest?.head.first; if (first) this.large.h = { ...this.large.h, stand: first, of: this.of };
+    // The small one says where its pages stand in the large index.
+    if (first && this.small?.h.stand) { const { stand } = this.small.h; this.small.h = { ...this.small.h, stand: { ...stand, at: stand.at.map(r => among(first, r)) }, of: this.of }; }
+    this.pagesNow += now.rest ? now.rest.head.pages : 0; /** Why the rest did not answer the last question, or null. */ this.silent = null;
     const files = this.large.files; if (now.large.head.map) { this.root = now.large.head.map; this.tiles = new Tiles((a, b) => files.read('tiles', a, b)); }
   }
   get at() { return this.now.at; }

@@ -122,10 +122,10 @@ jobs:
     name: Shelf ${{ matrix.shelf }} with ${{ matrix.words }} words
     if: inputs.what == 'build'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 14
+      max-parallel: 6
       matrix:
         shelf: [0, 1, 2, 3, 4, 5, 6]
         words: ["48", "all"]

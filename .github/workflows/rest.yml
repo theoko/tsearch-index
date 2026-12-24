@@ -123,8 +123,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      # The machine comes with some twenty GB of tools that nothing here uses.
-      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h / | tail -1
+      - run: df -h / | tail -1
       - uses: actions/download-artifact@v5
         with: { name: plan, path: plan }
       - uses: actions/download-artifact@v5

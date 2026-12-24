@@ -6,8 +6,8 @@
 //   finish  <plan> <known> <out> <address> <indexes, with commas>                          joins them and writes <out>.json, which the hourly run puts into now.json
 import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import readline from 'node:readline'; import { pathToFileURL } from 'node:url';
 import { record, KNOWN, TO } from './record.mjs'; import { join, GREEK_SHARE } from './source.mjs'; import { lines, writer } from './top.mjs'; import { buildIndex, PART } from './build.mjs'; import { merge } from './merge.mjs';
-/** How many shares, and where they end when nobody has counted yet: measured with the files of 20 December 2026. */
-export const EDGES = [0.05, 0.02, 0.01, 0.005, 0.002], STEPS = 500, BIG = 64 << 20;
+/** How well known the last page of each share is, but for the last share: what makes six of the same size with the files of 20 December 2026. The next time the numbers come from the index before. */
+export const EDGES = [0.0022639, 0.0011505, 0.0006454, 0.00036683, 0.00018985], STEPS = 500, BIG = 64 << 20;
 const json = f => JSON.parse(fs.readFileSync(f)), floats = f => { const b = fs.readFileSync(f); return new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 /** From the rows that the hourly run has of the large index: [English, Greek, …] with [title, how well known, …, number of the page]. */
 export async function plan(large, rows, out, before = null) {

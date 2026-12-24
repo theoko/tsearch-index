@@ -14,7 +14,7 @@ test('the shares hold every English page that the large index lacks, and none th
 });
 test('a share ends where the next begins', () => { assert.deepEqual([9, 5, 4.9, 3, 1, 0].map(v => shareOf(v, [5, 3])), [0, 0, 1, 1, 2, 2]); assert.deepEqual(steps(Float64Array.from([9, 8, 7, 5, 5, 1]), 2, i => (i ? 1 : 5)), { every: 1, at: [3, 5] }); });
 test('a reader finds pages of both, and knows how well known each is among all', async () => {
-  const now = { pages: head.pages, large: { path: 'b/big/', head }, rest: made }, I = open(now, '', p => fromDisk(p.startsWith('https:') ? f('rest') : f('host/' + p))); await I.start(); assert.equal(I.pagesNow, head.pages + 450);
+  const now = { pages: head.pages, large: { path: 'b/big/', head }, rest: made }, I = open(now, '', p => fromDisk(p.startsWith('https:') ? f('rest') : f('host/' + p)), { rest: true }); await I.start(); assert.equal(I.pagesNow, head.pages + 450);
   for (const k of [0, 149, 150, 300, 599]) { const [t] = byKnown[k], r = await I.search(t); assert.equal(r.hits[0].t, t); assert.equal(r.hits[0].page >= I.last, k >= 150, t); } assert.equal(I.silent, null);
   const p = async k => I.prior(await I.titled(byKnown[k][T])), l = []; for (const k of [0, 100, 200, 400, 599]) l.push(await p(k)); assert.deepEqual([...l].sort((a, b) => b - a), l); assert.ok(l[0] > l[4]);
 });
