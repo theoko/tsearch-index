@@ -25,8 +25,10 @@ export class Index {
   /** The page that has exactly this title, or null. A page that was changed is found where it stands now. */
   async titled(title) { await this.ready; const k = ['=' + words(title).join(' ')], [x, y] = await Promise.all([this.large.find(k), this.small?.find(k)]), l = [...(y?.[0]?.pages || []).map(([i]) => i + this.n), ...(x[0]?.pages || []).map(([i]) => i).filter(i => !this.gone?.has(i))]; if (!l.length) return null; const d = await this.pages(l); return d.find(p => p.t === title || p.e === title)?.page ?? l[0]; }
   async search(query, o) { const r = await this.rank(query, { limit: 10, ...o }), d = await this.pages(r.hits.map(h => h.page)); return { ...r, hits: r.hits.map((h, n) => ({ ...h, ...d[n] })) }; }
-  /** Where a page stands on the map, 0 to 1 from left and from top. A page that is newer than the map has no place yet. */
-  async spot(i) { if (i >= this.n) return null; const b = await this.large.files.read('spot', i * 6, i * 6 + 6), v = k => (b[k] + b[k + 1] * 256 + b[k + 2] * 65536) / 2 ** 24; return [v(0), v(3)]; }
+  /** Where a page stands on the map, 0 to 1 from left and from top. A page that changed keeps its place until the next map. One that is newer than the map has none. */
+  async spot(i) { if (i >= this.n) { const t = (await this.small.pages([i - this.n]))[0].t, old = (await this.large.find(['=' + words(t).join(' ')]))[0]?.pages.map(([k]) => k).filter(k => this.gone?.has(k)) || [], d = old.length ? await this.large.pages(old) : []; i = d.find(p => p.t === t)?.page; if (i === undefined) return null; } const b = await this.large.files.read('spot', i * 6, i * 6 + 6), v = k => (b[k] + b[k + 1] * 256 + b[k + 2] * 65536) / 2 ** 24; return [v(0), v(3)]; }
+  /** The number that a page of the map has now. It differs when the page has changed since. */
+  async newest(i) { await this.ready; if (i >= this.n || !this.gone?.has(i)) return i; const { t } = (await this.large.pages([i]))[0], k = await this.titled(t); return k !== null && (await this.pages([k]))[0].t === t ? k : i; }
   get cost() { const f = [this.large.files, this.small?.files].filter(Boolean); return { bytes: f.reduce((s, x) => s + x.bytes, 0), requests: f.reduce((s, x) => s + x.requests, 0) }; }
 }
 export const open = (now, root, get) => new Index(now, root, get);
