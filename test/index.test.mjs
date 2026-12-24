@@ -20,6 +20,10 @@ test('beside a page stand the pages where its readers go on, then those that it 
   const l = [...W.en.values()], [a, b, c] = [l[20].title, l[200].title, l[201].title], had = (await first.near([await first.titled(a)]))[0].near.map(x => x[1]), { head } = await makeBase({ out: f('out/m'), name: 'm', en: f('en.gz'), el: f('el.gz'), say: () => {}, moves: (fs.writeFileSync(f('moves.gz'), zlib.gzipSync(JSON.stringify([a, b, 50, had[0], 40, c, 10, 'No such page', 9]) + '\n')), f('moves.gz')) });
   const I = new Index({ large: { path: 'm/m/', head } }, '', get), near = async t => (await I.near([await I.titled(t)]))[0].near.map(x => x[1]); const now = await near(a); assert.deepEqual(new Set(now.slice(0, 3)), new Set([b, had[0], c])); assert.equal(now[0], b); assert.deepEqual(now.slice(3), had.filter(t => !now.slice(0, 3).includes(t)).slice(0, 9)); assert.equal(now.length, 12); assert.deepEqual(await near(l[30].title), (await first.near([await first.titled(l[30].title)]))[0].near.map(x => x[1]));
 });
+test('a Greek link means the page with that Greek title, before an English page that is called the same', async () => {
+  const P = (t, wiki, more = {}) => ({ t, wiki, pop: 0.1, e: '', b: `About ${t}.`, g: '', to: [], ...more }), { head } = await buildIndex([P('Queen', 1), P('Queen (band)', 3, { e: 'Queen' }), P('Only here', 1), P('Φρέντι', 2, { toG: ['Queen', 'Only here'] }), ...Array.from({ length: 60 }, (_, i) => P(`Filler ${i}`, 1))], f('out/b/queen'));
+  const I = open({ large: { path: 'b/queen/', head } }), [n] = await I.near([await I.titled('Φρέντι')]); assert.deepEqual(n.near.map(x => x[1]).sort(), ['Only here', 'Queen (band)']);
+});
 test('neighbours are pages that a page leads to', async () => { const i = await first.titled([...W.en.values()][20].title), [n] = await first.near([i]); assert.ok(n.near.length > 0); const [d] = await first.pages([n.near[0][0]]); assert.equal(d.t, n.near[0][1]); });
 test('a reader refuses an index of another format', () => assert.throws(() => new Far({ ...first.large.h, format: 99 }, get('b/one/')), /format/));
 

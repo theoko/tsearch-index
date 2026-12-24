@@ -33,6 +33,13 @@ What comes first is decided by general rules and by counts from the index itself
 
 `test/questions.json` has the questions that the order is measured with, half of them Greek. `src/judge.mjs` counts how often the right page comes first, `src/theirs.mjs` asks Wikipedia's own search the same.
 
+## What stands beside a page
+
+Up to twelve pages stand beside each one, and they are chosen by rules as well:
+
+- first the pages where its readers go on. Wikimedia counts each month [how often a link on one page led to another](https://dumps.wikimedia.org/other/clickstream/), from ten times on and without saying who. The English and the Greek Wikipedia count each for itself (`src/moves.mjs`).
+- then, where too few were counted, the pages that it is tied to most: those that share its links, lead back to it, or are named in its first sentences (`src/ties.mjs`).
+
 ## Files
 
 - `src/`: reads Wikipedia, builds the index and the map, and checks them

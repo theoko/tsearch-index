@@ -15,7 +15,7 @@ test('ties: what the opening names and what shares its ties comes before what ev
 });
 test('ties: a page that leads here counts too, and more when its opening names this one', () => {
   const to = [[], [0, 5], [0, 5], [5], [5], []], from = [0]; for (let i = 0; i < 6; i++) from.push(from[i] + to[i].length); const who = ['Stone Harbour'], near = ties({ n: 6, from, to: Uint32Array.from(to.flat()), pr: Array(6).fill(0.01), texts: i => [[i === 2 ? 'A bridge in Stone Harbour.' : 'A page.', t => who.indexOf(t)]] });
-  assert.deepEqual(near(0, 12), [2, 1]); assert.equal(near(5, 2).length, 2);
+  assert.deepEqual(near(0, 12), [2, 1]); assert.deepEqual(near(0, 12), [2, 1]); assert.equal(near(5, 2).length, 2);
 });
 test('onward: the most used pages first, those that everybody goes to a little lower, unknown titles left out', async () => {
   const T = ['Athens', 'Greece', 'Parthenon', 'Heat', 'Rome'], next = await onward([['Athens', 'Greece', 110, 'Parthenon', 100, 'Gone', 90, 'Athens', 80, 'Heat', 10], ['Rome', 'Greece', 5000], ['Gone', 'Heat', 50]], t => T.indexOf(t), 5);

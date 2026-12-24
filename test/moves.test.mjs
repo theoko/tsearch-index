@@ -8,3 +8,7 @@ test('moves: a page keeps its most used ones, wherever they stand in the file', 
   const many = new Map(Array.from({ length: 900 }, (_, i) => [`P ${i}`, i])), text = Array.from({ length: 899 }, (_, i) => `P_0\tP_${i + 1}\tlink\t${10 + ((i * 7) % 899)}`).join('\n'), { all } = await moves([new TextEncoder().encode(text)], many), l = all.get(0);
   assert.equal(l.length, MOST); assert.deepEqual(l.map(x => x[1]), Array.from({ length: MOST }, (_, k) => 10 + 898 - k));
 });
+test('moves: titles with quotation marks, as they are or as the file may write them', async () => {
+  const T = new Map(['"Weird Al" Yankovic', 'UHF (film)', '"Heroes" (album)'].map((t, i) => [t, i])), of = s => moves([new TextEncoder().encode(s)], T);
+  for (const t of ['"Weird_Al"_Yankovic', '"\\"Weird_Al\\"_Yankovic"', '"""Weird_Al""_Yankovic"']) assert.deepEqual([...(await of(`UHF_(film)\t${t}\tlink\t40\n${t}\tUHF_(film)\tlink\t30\n`)).all], [[1, [[0, 40]]], [0, [[1, 30]]]], t);
+});

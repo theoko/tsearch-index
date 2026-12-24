@@ -62,12 +62,12 @@ jobs:
           C: https://dumps.wikimedia.org/other/clickstream
           AGENT: static-index/1.0
         run: |
-          one() { curl -sSf -A "$AGENT" "$C/$1/clickstream-$2wiki-$1.tsv.gz" | gzip -dc | node --max-old-space-size=9000 src/moves.mjs "out/$2.gz" "out/moves-$2.gz" "$3"; }
-          for m in $(curl -sSf --retry 3 -A "$AGENT" "$C/" | grep -oE 'href="20[0-9]{2}-[0-9]{2}/' | grep -oE '[0-9]{4}-[0-9]{2}' | sort -r | head -3); do
+          one() { curl -sSf --connect-timeout 30 --speed-limit 50000 --speed-time 60 --max-time 900 -A "$AGENT" "$C/$1/clickstream-$2wiki-$1.tsv.gz" | gzip -dc | node --max-old-space-size=9000 src/moves.mjs "out/$2.gz" "out/moves-$2.gz" "$3"; }
+          for m in $(curl -sSf --retry 3 --retry-max-time 120 --max-time 60 -A "$AGENT" "$C/" | grep -oE 'href="20[0-9]{2}-[0-9]{2}/' | grep -oE '[0-9]{4}-[0-9]{2}' | sort -r | head -3); do
             one "$m" el el: && one "$m" en "" && { cat out/moves-en.gz out/moves-el.gz > out/moves.gz; echo "readers of $m"; break; }
           done || true
           rm -f out/moves-*.gz
-          test -s out/moves.gz || { TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir out --pattern moves.gz && echo "::warning::The counts of the readers are those of $TAG"; } || echo "::warning::No counts of the readers: neighbours come from the ties alone"
+          test -s out/moves.gz || { TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir out --pattern moves.gz && echo "::warning::The counts of the readers are those of $TAG"; } || { rm -f out/moves.gz; echo "::warning::No counts of the readers: neighbours come from the ties alone"; }
       - name: Build
         run: |
           DATE=${GIVEN:-$(cat "$RUNNER_TEMP/records/date")}; NAME=$(date -u +%Y%m%d%H%M); echo "from the files of $DATE as $NAME"

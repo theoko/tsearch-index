@@ -33,7 +33,10 @@ export async function buildIndex(source, dir, { part = PART, say = () => {}, nea
   }
   linkFrom.push(link.n); at.push(recAt + R.n); flush(R, rec); flush(F, fwd); mark('read');
   // 2. Links by number, standing, and the new order of the pages.
-  const table = new Table(n * 2); for (let i = 0; i < n; i++) { const el = !greekName[i]; table.set(hash(name[i]), i); if (el) table.set(hash('el:' + name[i]), i); else table.set(hash('el:' + greekName[i]), i); } const to = new Pile(Uint32Array, link.n + 1), from = new Float64Array(n + 1); for (let i = 0; i < n; i++) { from[i] = to.n; for (let j = linkFrom.a[i]; j < linkFrom.a[i + 1]; j++) { const k = table.get(link.a[j]); if (k >= 0 && k !== i) to.push(k); } } from[n] = to.n; link.a = null; const L = to.done, usePop = pop.done.some(x => x > 0), pr = usePop ? pop.done : standing(from, L, n), score = pr;
+  const table = new Table(n * 2); for (let i = 0; i < n; i++) { table.set(hash(name[i]), i); const g = greek.a[i] ? name[i] : greekName[i]; if (g) table.set(hash('el:' + g), i); }
+  // A Greek text may also name a page that only the English Wikipedia has. The first page with a key keeps it, so these come last: Queen is the band there and not the list of meanings.
+  for (let i = 0; i < n; i++) if (!greek.a[i] && !greekName[i]) table.set(hash('el:' + name[i]), i);
+  const to = new Pile(Uint32Array, link.n + 1), from = new Float64Array(n + 1); for (let i = 0; i < n; i++) { from[i] = to.n; for (let j = linkFrom.a[i]; j < linkFrom.a[i + 1]; j++) { const k = table.get(link.a[j]); if (k >= 0 && k !== i) to.push(k); } } from[n] = to.n; link.a = null; const L = to.done, usePop = pop.done.some(x => x > 0), pr = usePop ? pop.done : standing(from, L, n), score = pr;
   const old = new Uint32Array(n).map((_, i) => i).sort((a, b) => score[b] - score[a] || a - b), now = new Uint32Array(n); old.forEach((o, i) => { now[o] = i; }); mark('links');
   // 3. Titles, texts and neighbours, in packed blocks.
   const page = i => { const a = at.a[i], b = Buffer.allocUnsafe(at.a[i + 1] - a); fs.readSync(rec, b, 0, b.length, a); return b; }, sizes = {}, head = { format: FORMAT, rules: RULES, pages: n, wikis, fancy: FANCY, part, made: new Date().toISOString().slice(0, 16) + 'Z', ...extra };
