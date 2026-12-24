@@ -1,0 +1,82 @@
+name: Update
+
+# Every hour: reads what changed in Wikipedia, makes a small index of it, and publishes it beside the large one. Once a week the changes go into a new large index.
+# GitHub starts a schedule late or not at all when it is busy. So it is asked three times an hour, and the first step says whether there is anything to do yet.
+on:
+  schedule:
+    - cron: "11,31,51 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["web/**", "src/**", ".github/workflows/hour.yml"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SITE: https://theoko.github.io/tsearch-index
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      go: ${{ steps.due.outputs.go }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node --test test/*.test.mjs > "$RUNNER_TEMP/tests" 2>&1 || { grep -A12 '^not ok' "$RUNNER_TEMP/tests"; exit 1; }
+      - id: due
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node src/due.mjs | tee -a "$GITHUB_OUTPUT"
+      - name: Fetch the large index
+        if: steps.due.outputs.go == 'true'
+        run: |
+          mkdir -p big out/b; gh release download "${{ steps.due.outputs.base }}" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar --pattern rows.gz --pattern meta.json; cat big/meta.json
+      - name: Once a week, put the changes into a new large index
+        if: steps.due.outputs.week == 'true'
+        run: |
+          gh release download "${{ steps.due.outputs.base }}" --repo "$GITHUB_REPOSITORY" --dir big --pattern en.gz --pattern el.gz; NAME=$(date -u +%Y%m%d%H%M); mkdir -p new
+          node --max-old-space-size=9000 src/compact.mjs big/en.gz big/el.gz state.gz new "$NAME"; NAME=$NAME node --max-old-space-size=13000 src/base.mjs new/b new/en.gz new/el.gz; node --max-old-space-size=3000 src/check.mjs "new/b/$NAME" 8 0.97 | tee new/check
+          mv new/b/rows.gz new/rows.gz; tar -cf new/index.tar -C new/b "$NAME"; node -e 'const f=require("fs"),m=JSON.parse(f.readFileSync("big/meta.json"));f.writeFileSync("new/meta.json",JSON.stringify({...m,name:process.argv[1]}))' "$NAME"
+          gh release create "base-$NAME" new/index.tar new/rows.gz new/en.gz new/el.gz new/meta.json --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "The index before it, with everything that changed in Wikipedia since. Texts: Wikipedia, CC BY-SA 4.0."
+          mv new/state.gz state.gz; rm -rf big && mv new big; rm -rf big/b
+          # The two newest stay. A line in the log also shows GitHub that the repository is alive: it stops the schedule of one that nobody touches for sixty days.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.tag_name|startswith("base-"))]|sort_by(.tag_name)|reverse|.[2:][]|.tag_name' | xargs -r -I{} gh release delete {} --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          echo "$(date -u +%F) index $NAME, titles that bring their own page first: $(head -1 big/check)" >> log.txt; git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Index $NAME" log.txt && git push -q
+      - name: Read what changed and make the small index
+        if: steps.due.outputs.go == 'true'
+        run: |
+          tar -xf big/index.tar -C out/b; NAME=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).name'); export SINCE=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).since')
+          node --max-old-space-size=12000 src/hour.mjs "out/b/$NAME" big/rows.gz state.gz out; cp web/index.html out/; du -sh out; cat out/now.json | head -c 1500
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.due.outputs.go == 'true'
+        with:
+          path: out
+  deploy:
+    needs: make
+    if: needs.make.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Search what was published
+        run: node src/look.mjs "$SITE/"

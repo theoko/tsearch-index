@@ -1,3 +1,6 @@
 /site
 /node_modules
 /out
+/new
+/big
+/state.gz

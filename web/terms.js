@@ -11,6 +11,8 @@ export function stem(w) {
   if (w.endsWith('ies') && w.length > 4) return w.slice(0, -3) + 'y'; if (/(ss|us|is)$/.test(w)) return w; if (/(xes|ches|shes|sses|zes)$/.test(w)) return w.slice(0, -2); if (w.endsWith('s')) w = w.slice(0, -1);
   for (const e of ['ing', 'ed']) if (w.endsWith(e) && w.length > e.length + 3 && /[aeiouy]/.test(w.slice(0, -e.length))) { let r = w.slice(0, -e.length); if (/([bdfgmnprt])\1$/.test(r)) r = r.slice(0, -1); return r; } return w.length > 5 && w.endsWith('e') ? w.slice(0, -1) : w;
 }
+/** Raise it when anything here changes what a text is cut into. The next hourly run then makes a new large index. */
+export const RULES = 1;
 export const words = s => fold(s).match(/[\p{L}\p{N}]+(?:[+#]+)?/gu) || [];
 export const tokens = s => words(s).filter(w => !STOPF.has(w)).map(stem);
 /** Wikipedia's plain text leaves holes where a pronunciation stood: "Crete ( KREET) is", "Plato ( PLAY-toh; Greek: ...)". Closes them. */

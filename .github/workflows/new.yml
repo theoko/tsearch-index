@@ -1,0 +1,64 @@
+name: New index
+
+# Makes a large index from what "Read Wikipedia" has read: all Greek pages and the 300,000 best known English ones. It is searched for its own titles before it is kept, and the hourly run publishes it.
+on:
+  workflow_run:
+    workflows: ["Read Wikipedia"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The number of the run that read Wikipedia
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: new
+  cancel-in-progress: false
+
+env:
+  PAGES: 300000
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  make:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RUN: ${{ inputs.run || github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v5
+        with:
+          path: ${{ runner.temp }}/records
+          pattern: records-*
+          merge-multiple: true
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+      - name: Choose the English pages
+        run: |
+          R=$RUNNER_TEMP/records; ls -la "$R"; cat "$R"/*.json; mkdir -p out
+          node --max-old-space-size=9000 src/top.mjs "$PAGES" out/en.gz "$R"/en?.gz | tee out/en.json; mv "$R/el0.gz" out/el.gz
+          # A part must not have left out a page that is better known than the last one here.
+          node -e 'const f=require("fs"),d=process.argv[1],e=JSON.parse(f.readFileSync("out/en.json"));for(const n of f.readdirSync(d).filter(n=>/^en\d\.json$/.test(n))){const p=JSON.parse(f.readFileSync(d+"/"+n));if(p.next>e.least){console.error(n+" left out pages that belong here");process.exit(1)}}' "$R"
+      - name: Build
+        run: |
+          DATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" --jq '[.jobs[]|select(.name=="date")][0].id' | xargs -I{} gh api "repos/$GITHUB_REPOSITORY/actions/jobs/{}/logs" | grep -oE '20[0-9]{6} complete: 1' | head -1 | cut -c1-8); NAME=$(date -u +%Y%m%d%H%M); echo "from the files of $DATE as $NAME"
+          test -n "$DATE"; echo "NAME=$NAME" >> "$GITHUB_ENV"
+          NAME=$NAME node --max-old-space-size=13000 src/base.mjs out/b out/en.gz out/el.gz
+          # The files are written in the hours before they are dated, so the changes of the day before are read as well.
+          echo "{\"name\":\"$NAME\",\"since\":\"$(date -u -d "$DATE -1 day" +%FT%TZ)\",\"read\":\"$DATE\"}" > out/meta.json; cat out/meta.json
+      - name: Search for the titles
+        run: node --max-old-space-size=3000 src/check.mjs "out/b/$NAME" 8 0.97 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep it
+        run: |
+          mv out/b/rows.gz out/rows.gz; tar -cf out/index.tar -C out/b "$NAME"; ls -la out
+          gh release create "base-$NAME" out/index.tar out/rows.gz out/en.gz out/el.gz out/meta.json --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "All Greek pages and the best known English ones, from Wikimedia's search files of $(date -u +%F). Texts: Wikipedia, CC BY-SA 4.0."
+          gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The search index of tSearch</title>
+<style>body{font:17px/1.6 system-ui,sans-serif;max-width:40rem;margin:12vh auto;padding:0 1.25rem;color:#1c1f24;background:#fff}@media (prefers-color-scheme:dark){body{color:#e8eaed;background:#16181c}a{color:#8ab4f8}}</style>
+<h1>The search index of tSearch</h1>
+<p>These files let a browser search all of the Greek Wikipedia and the best known pages of the English one, without a server. Search them on <a href="https://theoko.github.io/tsearch/">tSearch</a>.</p>
+<p id="now">The changes in Wikipedia are read every hour.</p>
+<p>The texts come from <a href="https://www.wikipedia.org/">Wikipedia</a> and are under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. How the files are made: <a href="https://github.com/theoko/tsearch-index">tsearch-index on GitHub</a>.</p>
+<script type="module">const n = await (await fetch('now.json', { cache: 'no-cache' })).json(); document.querySelector('#now').textContent = `${n.pages.toLocaleString('en')} pages, as Wikipedia was at ${new Date(n.at).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' })}. The changes are read every hour.`;</script>
+</html>
