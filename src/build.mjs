@@ -2,7 +2,7 @@
 // Memory holds the word list, the links and one part of the lists at a time; everything else goes through the disk.
 import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
 import { In, Out } from '../web/bytes.js'; import { ties, onward } from './ties.mjs'; import { TOP, FORMAT, SLOT, TITLE, BARE, GREEK, OTHER, EN, EL } from '../web/far.js'; import { words, terms as tokens, RULES } from '../web/terms.js';
-const K1 = 1.3, B = 0.6, FANCY = 1024, PIECE = 512, LEAF = 16384, PART = 256000, OFTEN = 12; export const NAMED = 6;
+const K1 = 1.3, B = 0.6, FANCY = 1024, PIECE = 512, LEAF = 16384, OFTEN = 12; export const NAMED = 6, PART = 256000;
 /** Tables of more than `flat` bytes are cut into pieces, of so many blocks of the dictionary and of so many slots. */
 export const TABLES = { flat: 1 << 16, blocks: 1024, slots: 4096 }; const deflate = b => zlib.deflateRawSync(b, { level: 9 });
 /** A file in parts of the same size. A part is small, because GitHub Pages first fetches a whole part before it answers with a piece of it: with parts of 8 MB a search that met new ones took up to 8 seconds from a machine of GitHub itself, measured on 2026-12-24. */
