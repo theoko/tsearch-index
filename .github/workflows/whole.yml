@@ -4,15 +4,16 @@ name: Trial with the whole Wikipedia
 #   ask    the questions with the newest index
 #   read   all pages of both wikis with all their words, kept for some days
 #   build  several indexes out of what "read" left, and the questions with them
+#   measure  the questions with the indexes that "build" left, by the rules that the reader has now
 on:
   workflow_dispatch:
     inputs:
       what:
         type: choice
-        options: [ask, read, build, keep]
+        options: [ask, read, build, measure, keep]
         default: ask
       run:
-        description: For build, the number of the run that read
+        description: For build, the number of the run that read; for measure, of the run that built
 
 permissions:
   contents: read
@@ -153,6 +154,7 @@ jobs:
   answers:
     name: Questions with ${{ matrix.words }} words
     needs: [questions, build]
+    if: ${{ !cancelled() && needs.questions.result == 'success' && (needs.build.result == 'success' || inputs.what == 'measure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -172,6 +174,8 @@ jobs:
           path: ix
           pattern: shelf-*
           merge-multiple: true
+          run-id: ${{ inputs.what == 'measure' && inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - run: |
           of() { for k in 0 1 2 3 4 5 6; do echo "ix/$1-$k"; done | paste -sd, -; }; du -sh ix/*; df -h / | tail -1
           node --max-old-space-size=12000 trial/answers.mjs q/questions.json 3000 40 "$(of "$WORDS")" "$(of all)" | tee -a "$GITHUB_STEP_SUMMARY"
