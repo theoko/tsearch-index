@@ -2,8 +2,8 @@
 // Page numbers follow standing: page 0 is the best known, so the beginning of every list holds the pages that matter most. No DOM here.
 import { In, UTF, before } from './bytes.js'; import { terms, words, RULES } from './terms.js';
 export const FORMAT = 2, TOP = 15, LIST = 24 << 10, CHUNKS = 8, DEEP = 384 << 10, WHOLE = 640 << 10, SLOT = 4096;
-/** What a key of the dictionary says about a name: the title, the title without its brackets, the Greek title, another name. */
-export const TITLE = 0, BARE = 1, GREEK = 2, OTHER = 3;
+/** What a key of the dictionary says about a name: it is the title, the title in the Greek Wikipedia, another name that leads there, or a title without its word in brackets. A page that has a name twice keeps the first of these. */
+export const TITLE = 0, GREEK = 1, OTHER = 2, BARE = 3;
 /** Which wiki a page comes from. */
 export const EN = 1, EL = 2;
 
@@ -53,11 +53,12 @@ export class Far {
     const l = terms(query), q = [...new Set(l)], all = words(query), bare = all.filter(w => !ARTICLE.has(w)), form = bare.filter(w => !JOINT.has(w)).length === l.length ? l.join(' ') : '', names = [...new Set([all.join(' '), bare.join(' ')])].filter(Boolean), keys = [...names.map(t => '=' + t), ...(form ? ['~' + form] : []), ...(form && !names.includes(form) ? ['=' + form] : [])], found = await this.find([...q.map(w => 'w' + w), ...keys]), at = new Map();
     found.slice(q.length).forEach((x, n) => { for (const [i, kind] of x?.pages || []) if (!at.has(i)) at.set(i, [i, kind, n < names.length ? 0 : 1]); }); return { q, words: found.slice(0, q.length), names: [...at.values()] };
   }
-  /** What a name is worth: 1 for the best known page that is called so, less for the others, for somebody who meant one of them. A title goes before another name of a page that is about as well known. */
-  named(names) { const out = new Map(), l = names.map(([i, kind, far = 0]) => [i, far, this.prior(i) + [0.25, 0.1, 0.25, 0][kind]]).sort((a, b) => a[1] - b[1] || b[2] - a[2]); l.forEach(([i, far], n) => out.set(i, far ? (n ? 0.3 : 0.8) : n ? 0.45 : 1)); return out; }
+  /** What a name is worth: 1 for the page that is meant when somebody says it, less for the others that are called so. Meant is the best known one, and a title goes before another name of a page that is about as well known.
+   *  A title that needs a word in brackets, as "Mercury (planet)" does, is not the first thing that its Wikipedia understands by the name. For a name in Latin letters the English Wikipedia is asked before the Greek one. */
+  named(names, query) { const latin = !/\p{Script=Greek}/u.test(query), more = { [TITLE]: 0.25, [BARE]: 0, [GREEK]: latin ? 0.1 : 0.25, [OTHER]: 0.2 }, out = new Map(), l = names.map(([i, kind, far = 0]) => [i, far, this.prior(i) + more[kind]]).sort((a, b) => a[1] - b[1] || b[2] - a[2]); l.forEach(([i, far, worth], n) => out.set(i, { name: far ? (n ? 0.3 : 0.8) : n ? 0.45 : 1, worth })); return out; }
   /** Where page i stands among all pages: 1 for the best known, 0 for the last. An index of changes knows where its pages would stand in the large one. */
   prior(i) { const { stand, of } = this.h; if (!stand) return 1 - Math.log(1 + i) / Math.log(1 + this.h.pages); const k = Math.floor(i / stand.every), a = stand.at[k], b = stand.at[k + 1] ?? of; return 1 - Math.log(1 + Math.min(of, a + (b - a) * (i / stand.every - k))) / Math.log(1 + of); }
-  /** The best pages for a question: { q, found, seen, hits: [{ page, score, name }] }, from the beginnings of the lists.
+  /** The best pages for a question: { q, found, seen, hits: [{ page, score, name, worth }] }, from the beginnings of the lists.
    *  `look`: what look() gave. `large`: what look() of the large index gives, so that a small index weighs words as the large one does, and `of`: how many pages that has.
    *  `gone`: has(page) for pages that are not to be shown. `whole` reads every list to its end, to compare with. */
   async rank(query, { limit = 10, whole = false, look = this.look(query), large = null, of = this.h.pages, gone = null } = {}) {
@@ -67,8 +68,8 @@ export class Far {
     // Few pages with all the words: there may be more behind the beginnings that were read. All lists are read on, down to the same standing, as far as DEEP allows.
     const ends = l.filter(t => t.horizon < Infinity), every = l.reduce((x, t) => x | bit(t.n), 0); this.deep = false;
     if (l.length > 1 && ends.length) { let both = 0; for (const c of at.values()) if (c.has === every) both++; if (both < 10) { this.deep = true; this.rounds++; let a = Math.min(...ends.map(t => t.horizon)), b = this.h.pages; const cost = i => ends.reduce((x, t) => x + t.reach(i)[1], 0); if (cost(b) > DEEP) while (b - a > 256) { const m = Math.floor((a + b) / 2); if (cost(m) > DEEP) b = m; else a = m; } else a = b; await Promise.all(ends.map(async t => { const [k, n] = t.reach(a), was = t.pages.length; if (n) { t.more(await this.files.read('post', t.from + t.seen, t.from + t.seen + n), k); count(t, was); } })); } }
-    const name = this.named(names); for (const i of name.keys()) if (!at.has(i)) at.set(i, { i, s: 0, has: 0 });
-    const part = has => l.reduce((x, t) => x + (has & bit(t.n) ? t.idf : 0), 0), score = (s, has, i) => 0.7 * s + 0.9 * part(has) + 0.6 * this.prior(i) + (name.get(i) || 0), pages = gone ? [...at.values()].filter(c => !gone.has(c.i)) : [...at.values()], open = l.filter(t => t.horizon < Infinity);
+    const name = this.named(names, query); for (const i of name.keys()) if (!at.has(i)) at.set(i, { i, s: 0, has: 0 });
+    const part = has => l.reduce((x, t) => x + (has & bit(t.n) ? t.idf : 0), 0), score = (s, has, i) => 0.7 * s + 0.9 * part(has) + 0.6 * this.prior(i) + (name.get(i)?.name || 0), pages = gone ? [...at.values()].filter(c => !gone.has(c.i)) : [...at.values()], open = l.filter(t => t.horizon < Infinity);
     // What a page may still gain from the part of a list that was not read: no more than the least of the list's best pages.
     for (const c of pages) { c.low = score(c.s, c.has, c.i); c.miss = open.filter(t => !(c.has & bit(t.n)) && c.i > t.horizon); c.high = c.miss.length ? score(c.s + c.miss.reduce((s, t) => s + t.idf * t.least / TOP, 0), c.miss.reduce((x, t) => x | bit(t.n), c.has), c.i) : c.low; }
     if (open.length) {
@@ -76,7 +77,7 @@ export class Far {
       for (const c of ask) for (const t of c.miss) { const n = t.chunk(c.i); if (n < 0) continue; const k = t.n + ':' + n; if (!jobs.has(k)) { if (jobs.size >= CHUNKS) continue; jobs.set(k, { t, n, c: [] }); } jobs.get(k).c.push(c); }
       if (jobs.size) { this.rounds++; await Promise.all([...jobs.values()].map(async ({ t, n, c }) => { const [from, to, first] = t.where(n), m = new Map(), b = await this.files.read('post', t.from + from, t.from + to); run(b, 0, b.length, first, (i, w) => m.set(i, w)); for (const x of c) if (m.has(x.i)) { x.s += t.idf * m.get(x.i) / TOP; x.has |= bit(t.n); } })); for (const c of pages) c.low = score(c.s, c.has, c.i); }
     }
-    return { q, found: q.map((w, n) => ({ w, df: all[n] })), seen: pages.length, hits: pages.sort((a, b) => b.low - a.low || a.i - b.i).slice(0, limit).map(c => ({ page: c.i, score: c.low, name: name.get(c.i) || 0, has: bits(c.has) })) };
+    return { q, found: q.map((w, n) => ({ w, df: all[n] })), seen: pages.length, hits: pages.sort((a, b) => b.low - a.low || a.i - b.i).slice(0, limit).map(c => ({ page: c.i, score: c.low, name: name.get(c.i)?.name || 0, worth: name.get(c.i)?.worth || 0, has: bits(c.has) })) };
   }
   /** Opens a list: first its best pages, then all others from the best known page on, in pieces with a table of where each begins. */
   open(t, b, end) {
