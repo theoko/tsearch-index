@@ -1,0 +1,28 @@
+name: Probe
+
+# Looks at what Wikimedia offers before anything is built on it: the fields of the weekly dumps, the list of changes, and how fast a program may ask. The answers are in the log.
+on:
+  push:
+    paths: ["lab/probe.mjs", ".github/workflows/probe.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: |
+          D=https://dumps.wikimedia.org/other/cirrus_search_index
+          curl -sSf -A static-index/1.0 "$D/" | sed 's/<[^>]*>//g' | grep -E '^20|/' | head -20
+          L=$(curl -sSf -A static-index/1.0 "$D/" | grep -oE 'href="20[0-9]{6}/' | grep -oE '[0-9]{8}' | sort | tail -1); echo "latest $L"
+          curl -sSf -A static-index/1.0 "$D/$L/index_name=elwiki_content/" | sed 's/<[^>]*>//g' | grep -v '^$' | head -12
+          curl -sSf -A static-index/1.0 "$D/$L/index_name=enwiki_content/" | sed 's/<[^>]*>//g' | grep -v '^$' | (head -6; tail -4)
+          F=$(curl -sSf -A static-index/1.0 "$D/$L/index_name=elwiki_content/" | grep -o 'href="[^"]*\.bz2"' | cut -d'"' -f2 | sed 's|.*/||' | sort -u | head -1)
+          (curl -sSf -A static-index/1.0 "$D/$L/index_name=elwiki_content/$F" || true) 2>/dev/null | bzip2 -dc 2>/dev/null | head -4 > "$RUNNER_TEMP/four" || true
+          node lab/probe.mjs "$RUNNER_TEMP/four"
