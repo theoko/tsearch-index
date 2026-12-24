@@ -11,6 +11,8 @@ export class Out {
 export class In {
   constructor(b, at = 0) { this.b = b; this.at = at; }
   num() { let v = 0, by = 1, c; do { c = this.b[this.at++]; v += (c & 127) * by; by *= 128; } while (c > 127); return v; }
+  /** Passes over a number. */
+  skip() { while (this.b[this.at++] > 127); }
   raw(n) { return this.b.subarray(this.at, this.at += n); }
   text() { return UTF8.decode(this.raw(this.num())); }
   get more() { return this.at < this.b.length; }
