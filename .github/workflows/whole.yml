@@ -38,8 +38,8 @@ jobs:
         with: { node-version: 22 }
       - name: Fetch real questions
         run: |
-          mkdir -p out; for i in 0 1 2 3 4; do curl -sSf --retry 3 -o "$RUNNER_TEMP/q$i.gz" "https://storage.googleapis.com/natural_questions/v1.0/dev/nq-dev-0$i.jsonl.gz"; done; ls -la "$RUNNER_TEMP"/q*.gz
-          node --max-old-space-size=6000 trial/asked.mjs out/questions.json "$RUNNER_TEMP"/q*.gz
+          mkdir -p out; curl -sSfL --retry 3 -o "$RUNNER_TEMP/mkqa.gz" https://raw.githubusercontent.com/apple/ml-mkqa/main/dataset/mkqa.jsonl.gz; ls -la "$RUNNER_TEMP/mkqa.gz"
+          node trial/asked.mjs out/questions.json "$RUNNER_TEMP/mkqa.gz"
       - uses: actions/upload-artifact@v4
         with: { name: questions, path: out, retention-days: 7 }
   now:
@@ -55,7 +55,7 @@ jobs:
         with: { name: questions, path: q }
       - run: |
           TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); echo "$TAG"; mkdir big; gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big
-          node --max-old-space-size=6000 trial/answers.mjs q/questions.json 5000 40 "big/${TAG#base-}" | tee -a "$GITHUB_STEP_SUMMARY"
+          node --max-old-space-size=6000 trial/answers.mjs q/questions.json 3000 40 "big/${TAG#base-}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   date:
     if: inputs.what == 'read'
@@ -163,6 +163,8 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: ix
-          pattern: shelf-${{ matrix.words }}-*
+          pattern: shelf-*
           merge-multiple: true
-      - run: du -sh ix/*; node --max-old-space-size=12000 trial/answers.mjs q/questions.json 5000 40 $(for k in 0 1 2 3 4 5 6; do echo "ix/$WORDS-$k"; done) | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: |
+          of() { for k in 0 1 2 3 4 5 6; do echo "ix/$1-$k"; done | paste -sd, -; }; du -sh ix/*; df -h / | tail -1
+          node --max-old-space-size=12000 trial/answers.mjs q/questions.json 3000 40 "$(of "$WORDS")" "$(of all)" | tee -a "$GITHUB_STEP_SUMMARY"
