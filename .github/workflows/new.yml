@@ -56,11 +56,23 @@ jobs:
           node --max-old-space-size=9000 src/top.mjs "$PAGES" out/en.gz "$R"/en?.gz | tee out/en.json; mv "$R/el0.gz" out/el.gz
           # A part must not have left out a page that is better known than the last one here.
           node -e 'const f=require("fs"),d=process.argv[1],e=JSON.parse(f.readFileSync("out/en.json"));for(const n of f.readdirSync(d).filter(n=>/^en\d\.json$/.test(n))){const p=JSON.parse(f.readFileSync(d+"/"+n));if(p.next>e.least){console.error(n+" left out pages that belong here");process.exit(1)}}' "$R"
+      # How often a link on one page led readers to another, counted by Wikimedia each month. The newest month that can be read whole, or else what the index before had.
+      - name: Read where readers go on
+        env:
+          C: https://dumps.wikimedia.org/other/clickstream
+          AGENT: static-index/1.0
+        run: |
+          one() { curl -sSf -A "$AGENT" "$C/$1/clickstream-$2wiki-$1.tsv.gz" | gzip -dc | node --max-old-space-size=9000 src/moves.mjs "out/$2.gz" "out/moves-$2.gz" "$3"; }
+          for m in $(curl -sSf --retry 3 -A "$AGENT" "$C/" | grep -oE 'href="20[0-9]{2}-[0-9]{2}/' | grep -oE '[0-9]{4}-[0-9]{2}' | sort -r | head -3); do
+            one "$m" el el: && one "$m" en "" && { cat out/moves-en.gz out/moves-el.gz > out/moves.gz; echo "readers of $m"; break; }
+          done || true
+          rm -f out/moves-*.gz
+          test -s out/moves.gz || { TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir out --pattern moves.gz && echo "::warning::The counts of the readers are those of $TAG"; } || echo "::warning::No counts of the readers: neighbours come from the ties alone"
       - name: Build
         run: |
           DATE=${GIVEN:-$(cat "$RUNNER_TEMP/records/date")}; NAME=$(date -u +%Y%m%d%H%M); echo "from the files of $DATE as $NAME"
           test -n "$DATE"; echo "NAME=$NAME" >> "$GITHUB_ENV"
-          NAME=$NAME node --max-old-space-size=13000 src/base.mjs out/b out/en.gz out/el.gz
+          NAME=$NAME node --max-old-space-size=13000 src/base.mjs out/b out/en.gz out/el.gz $(ls out/moves.gz 2> /dev/null)
           # The files are written in the hours before they are dated, so the changes of the day before are read as well.
           echo "{\"name\":\"$NAME\",\"since\":\"$(date -u -d "$DATE -1 day" +%FT%TZ)\",\"read\":\"$DATE\"}" > out/meta.json; cat out/meta.json
       - name: Search for the titles
@@ -70,5 +82,5 @@ jobs:
           # The newest name is the one that is published. It is given now and not when the work began, because the weekly index may have been made in between.
           MADE=$NAME; NAME=$(date -u +%Y%m%d%H%M); test "$MADE" = "$NAME" || mv "out/b/$MADE" "out/b/$NAME"; sed -i "s/$MADE/$NAME/" out/meta.json; cat out/meta.json
           mv out/b/rows.gz out/rows.gz; tar -cf out/index.tar -C out/b "$NAME"; ls -la out
-          gh release create "base-$NAME" out/index.tar out/rows.gz out/en.gz out/el.gz out/meta.json --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "All Greek pages and the best known English ones, from Wikimedia's search files of $(date -u +%F). Texts: Wikipedia, CC BY-SA 4.0."
+          gh release create "base-$NAME" out/index.tar out/rows.gz out/en.gz out/el.gz out/meta.json $(ls out/moves.gz 2> /dev/null) --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "All Greek pages and the best known English ones, from Wikimedia's search files of $(date -u +%F). Texts: Wikipedia, CC BY-SA 4.0."
           gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"
