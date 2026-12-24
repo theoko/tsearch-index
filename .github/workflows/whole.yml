@@ -1,0 +1,168 @@
+name: Trial with the whole Wikipedia
+
+# Tries what answers more questions: more pages, or more words of each page. It publishes nothing. Run by hand:
+#   ask    the questions with the newest index
+#   read   all pages of both wikis with all their words, kept for some days
+#   build  several indexes out of what "read" left, and the questions with them
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        type: choice
+        options: [ask, read, build]
+        default: ask
+      run:
+        description: For build, the number of the run that read
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  FILES: https://dumps.wikimedia.org/other/cirrus_search_index
+  AGENT: static-index/1.0
+  GH_TOKEN: ${{ github.token }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  questions:
+    if: inputs.what != 'read'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Fetch real questions
+        run: |
+          mkdir -p out; for i in 0 1 2 3 4; do curl -sSf --retry 3 -o "$RUNNER_TEMP/q$i.gz" "https://storage.googleapis.com/natural_questions/v1.0/dev/nq-dev-0$i.jsonl.gz"; done; ls -la "$RUNNER_TEMP"/q*.gz
+          node --max-old-space-size=6000 trial/asked.mjs out/questions.json "$RUNNER_TEMP"/q*.gz
+      - uses: actions/upload-artifact@v4
+        with: { name: questions, path: out, retention-days: 7 }
+  now:
+    if: inputs.what == 'ask'
+    needs: questions
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with: { name: questions, path: q }
+      - run: |
+          TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); echo "$TAG"; mkdir big; gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big
+          node --max-old-space-size=6000 trial/answers.mjs q/questions.json 5000 40 "big/${TAG#base-}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  date:
+    if: inputs.what == 'read'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      date: ${{ steps.date.outputs.date }}
+    steps:
+      - id: date
+        run: |
+          for d in $(curl -sSf -A "$AGENT" "$FILES/" | grep -oE 'href="20[0-9]{6}/' | grep -oE '[0-9]{8}' | sort -r); do
+            ok=1; for w in el en; do curl -sSf -A "$AGENT" "$FILES/$d/index_name=${w}wiki_content/" | grep -oE '[0-9A-Za-z_.=-]+' | grep '^_SUCCESS$' > /dev/null || ok=0; done
+            echo "$d complete: $ok"; test $ok = 1 && { echo "date=$d" >> "$GITHUB_OUTPUT"; break; }
+          done
+          test -s "$GITHUB_OUTPUT"
+  read:
+    name: Read ${{ matrix.wiki }} ${{ matrix.part }}
+    needs: date
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      max-parallel: 5
+      matrix:
+        include:
+          - { wiki: el, part: 0, of: 1 }
+          - { wiki: en, part: 0, of: 5 }
+          - { wiki: en, part: 1, of: 5 }
+          - { wiki: en, part: 2, of: 5 }
+          - { wiki: en, part: 3, of: 5 }
+          - { wiki: en, part: 4, of: 5 }
+    env:
+      WIKI: ${{ matrix.wiki }}
+      PART: ${{ matrix.part }}
+      OF: ${{ matrix.of }}
+      DATE: ${{ needs.date.outputs.date }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: sudo apt-get install -y -qq lbzip2 > /dev/null; df -h / | tail -1
+      - name: Read the files
+        run: |
+          mkdir -p out log; F="$FILES/$DATE/index_name=${WIKI}wiki_content"
+          curl -sSf -A "$AGENT" "$F/" | grep -o 'href="[^"]*\.bz2"' | cut -d'"' -f2 | sed 's|.*/||' | sort -u > "$RUNNER_TEMP/list"; wc -l < "$RUNNER_TEMP/list"
+          one() { set -o pipefail; O="out/$WIKI-$(echo "$2" | md5sum | cut -c1-8).gz"; for try in 1 2 3; do curl -sSf -A "$AGENT" "$1/$2" | lbzip2 -n 2 -dc | node trial/all.mjs 2> "log/$2.log" | gzip -4 > "$O" && { echo "$(date +%T) $2 $(stat -c %s "$O") $(tail -1 "log/$2.log")"; return 0; }; echo "$(date +%T) $2 failed, try $try"; sleep $((try * 60)); done; return 1; }; export -f one
+          awk -v p="$PART" -v n="$OF" 'NR % n == p % n' "$RUNNER_TEMP/list" | xargs -P 2 -I{} bash -c 'one "$0" "$1"' "$F" {}
+          df -h / | tail -1; du -sh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: all-${{ matrix.wiki }}${{ matrix.part }}
+          path: out
+          retention-days: 5
+          compression-level: 0
+
+  build:
+    name: Shelf ${{ matrix.shelf }} with ${{ matrix.words }} words
+    if: inputs.what == 'build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        shelf: [0, 1, 2, 3, 4, 5, 6]
+        words: ["48", "all"]
+    env:
+      SHELF: ${{ matrix.shelf }}
+      WORDS: ${{ matrix.words }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with:
+          path: ${{ runner.temp }}/rec
+          pattern: all-*
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - run: |
+          df -h / | tail -1; du -sh "$RUNNER_TEMP/rec"; node --max-old-space-size=13000 trial/shelf.mjs "shelf/$WORDS-$SHELF" "$SHELF" 7 "$WORDS" "$RUNNER_TEMP/rec" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shelf-${{ matrix.words }}-${{ matrix.shelf }}
+          path: shelf
+          retention-days: 5
+          compression-level: 0
+  answers:
+    name: Questions with ${{ matrix.words }} words
+    needs: [questions, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        words: ["48", "all"]
+    env:
+      WORDS: ${{ matrix.words }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with: { name: questions, path: q }
+      - uses: actions/download-artifact@v5
+        with:
+          path: ix
+          pattern: shelf-${{ matrix.words }}-*
+          merge-multiple: true
+      - run: du -sh ix/*; node --max-old-space-size=12000 trial/answers.mjs q/questions.json 5000 40 $(for k in 0 1 2 3 4 5 6; do echo "ix/$WORDS-$k"; done) | tee -a "$GITHUB_STEP_SUMMARY"
