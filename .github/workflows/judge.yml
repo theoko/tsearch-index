@@ -35,7 +35,7 @@ jobs:
         run: |
           git clone -q --depth 1 -b "$SITE" https://github.com/theoko/theoko.github.io site
           TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); echo "$TAG"; echo "TAG=$TAG" >> "$GITHUB_ENV"
-          mkdir big; gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big; mv "big/${TAG#base-}" index; ls -la index | head -40
+          mkdir big; gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big; mv "big/${TAG#base-}" index; ls index | wc -l; du -sh index
       - name: Judge
         run: |
           case "$RUN" in shots*) npm install --no-save --silent playwright-core;; areas*) gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern en.gz --pattern el.gz;; esac
