@@ -4,8 +4,8 @@ import { tidy, terms, words } from '../web/terms.js';
 export const LINKS = 48, NAMES = 100, BODY = 48, KINDS = 16;
 export const T = 0, B = 1, ITEM = 2, KNOWN = 3, TO = 4, ALSO = 5, ID = 6, TIME = 7, MORE = 8, SAYS = 9;
 const SPACE = /^[A-Za-z_ ]{2,20}:(?=\S)/, SKIP = /\(disambiguation\)|\(αποσαφήνιση\)/i, REDIRECT = /\b(?:page|title|this) is a redirect\b/i, SPOKEN = /listen|pronounced|\/.*\/|IPA/;
-/** Many pages about places begin with where they are: "Συντεταγμένες: 39°17′50″N 21°45′9″E / 39.29722°N 21.75250°E / 39.29722; 21.75250 Η Λίμνη Πλαστήρα είναι …". That is no sentence. */
-export const plain = s => s.replace(/(?:Coordinates|Συντεταγμένες):?\s*[-−]?\d{1,3}(?:\.\d+)?°[^;]{0,120};\s*[-−]?\d{1,3}(?:\.\d+)?\s*/gu, '');
+/** Many pages about places begin with where they are: "Συντεταγμένες: 39°17′50″N 21°45′9″E / 39.29722°N 21.75250°E / 39.29722; 21.75250 Η Λίμνη Πλαστήρα είναι …". That is no sentence, and neither is a word about the letters that a page is written in. */
+export const plain = s => s.replace(/(?:Coordinates|Συντεταγμένες):?\s*[-−]?\d{1,3}(?:\.\d+)?°[^;]{0,120};\s*[-−]?\d{1,3}(?:\.\d+)?\s*/gu, '').replace(/^\s*This (?:article|page|section) contains [^.]{3,90}\.\s+(?:Without proper rendering support, you may see [^.]{3,160}\.\s+)?/, '');
 const cut = s => { if (s.length <= 720) return s; const x = s.slice(0, 720), i = Math.max(x.lastIndexOf('. '), x.lastIndexOf('; ')); return i > 300 ? x.slice(0, i + 1) : x.replace(/\s+\S*$/, '') + '…'; };
 const shout = s => /\p{Lu}.*\p{Lu}|\p{Lu}\d/u.test(s) && !/\p{Ll}/u.test(s) && s.replace(/[^\p{L}\p{N}]/gu, '').length <= 6;
 /** Other names of a page from the redirects that lead to it, short ones first. Editors of Wikipedia have made one for nearly every way in which people ask for a page: "Baking soda", "Ringing in the ears". */
