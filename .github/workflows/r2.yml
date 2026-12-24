@@ -68,4 +68,6 @@ jobs:
         with: { node-version: 22 }
       - run: |
           NAME=$(curl -sSf "$SITE/now.json?r2=$GITHUB_RUN_ID" | node -p 'JSON.parse(require("fs").readFileSync(0)).large.path.split("/")[1]')
+          # Pages of two addresses read the files. What is kept for one must not lock out the other.
+          for o in https://theoko.github.io https://teddysearch.com https://theoko.github.io https://elsewhere.example; do echo "$o: $(curl -sS -r 0-99 -H "Origin: $o" -o /dev/null -D - "$HOST/b/$NAME/docs-0.gz" | tr -d '\r' | grep -iE '^(HTTP|access-control-allow-origin|vary|cf-cache-status)' | paste -sd' ' -)"; done
           node src/speed.mjs "$PIECES" "$SITE/b/$NAME/" "$HOST/b/$NAME/" | tee -a "$GITHUB_STEP_SUMMARY"

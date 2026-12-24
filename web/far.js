@@ -18,9 +18,11 @@ export class Files {
   }
 }
 /** `get(file, from, to)` for a page: one HTTP request for a part. Without "no-store" Chromium lets requests for the same address wait for one another, and a search takes several times as long. */
-export const overHttp = (base, ask = fetch) => async (file, from, to) => {
+export const overHttp = (base, ask = fetch) => { const once = async (file, from, to) => {
   const r = await ask(base + file, { headers: { Range: `bytes=${from}-${to - 1}` }, cache: 'no-store' }); if (r.status !== 206) throw Object.assign(new Error(`${file}: the host answered ${r.status} and not with a part`), { status: r.status }); const b = new Uint8Array(await r.arrayBuffer()); if (b.length !== to - from) throw new Error(`${file}: ${b.length} bytes instead of ${to - from}`); return b;
 };
+// A connection that broke, or a server that was busy, gets a second try.
+return (...x) => once(...x).catch(e => { if (e.status < 500) throw e; return new Promise(r => setTimeout(r, 200)).then(() => once(...x)); }); };
 /** The last of n things in their order that is still so, or -1. */
 const last = (n, so) => { let a = -1, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (so(m)) a = m; else b = m - 1; } return a; };
 const bits = x => { let c = 0; for (; x; x &= x - 1) c++; return c; }, bit = n => 1 << Math.min(n, 30);
