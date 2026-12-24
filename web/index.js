@@ -4,8 +4,8 @@ import { Far, Files, overHttp, EN, EL } from './far.js'; import { In } from './b
 export { EN, EL };
 /** Where the page stands among all that is number r of the large index. `first` has the places of some of its pages. */
 export const among = ({ every, at }, r) => { const k = Math.floor(r / every), a = at[Math.min(k, at.length - 1)], b = at[k + 1] ?? a; return Math.round(a + (b - a) * (r / every - k)); };
-/** How many milliseconds longer than the others the rest may take. */
-export const PATIENCE = 4000;
+/** How many milliseconds longer than the others the rest may take, in one search. After it was silent it gets less for a while, so that nobody waits as long again. */
+export const PATIENCE = 4000, AGAIN = 300, WHILE = 60000;
 /** The page numbers in a list of growing numbers, packed as steps. */
 export const unpack = b => { const s = new Set(), r = new In(b); let p = -1; while (r.more) s.add(p += r.num() + 1); return s; };
 export class Index {
@@ -20,7 +20,7 @@ export class Index {
     this.last = this.n + this.m; this.rest = now.rest ? new Far(now.rest.head, get(now.rest.path)) : null; this.of = now.rest ? now.rest.head.of : this.n; const first = now.rest?.head.first; if (first) this.large.h = { ...this.large.h, stand: first, of: this.of };
     // The small one says where its pages stand in the large index.
     if (first && this.small?.h.stand) { const { stand } = this.small.h; this.small.h = { ...this.small.h, stand: { ...stand, at: stand.at.map(r => among(first, r)) }, of: this.of }; }
-    this.pagesNow += now.rest ? now.rest.head.pages : 0; /** Why the rest did not answer the last question, or null. */ this.silent = null;
+    this.pagesNow += now.rest ? now.rest.head.pages : 0; /** When the rest last did not answer. */ this.lost = -Infinity;
     const files = this.large.files; if (now.large.head.map) { this.root = now.large.head.map; this.tiles = new Tiles((a, b) => files.read('tiles', a, b)); }
   }
   get at() { return this.now.at; }
@@ -29,18 +29,21 @@ export class Index {
   /** Which index has page i, and its number there. */
   where(i) { return i < this.n ? [this.large, i, 0] : i < this.last ? [this.small, i - this.n, this.n] : [this.rest, i - this.last, this.last]; }
   prior(i) { const [far, k] = this.where(i); return far.prior(k); }
-  /** What the rest says, or null when its host fails or takes too long once the `others` are there. Then `silent` says why. */
-  async ask(p, others) { let done = false, t; const late = new Promise((_, no) => { others.then(() => { if (!done) t = setTimeout(no, this.patience, new Error(`the host of the rest did not answer within ${this.patience / 1000} s`)); }, () => {}); }); try { return await Promise.race([p, late]); } catch (e) { this.silent = e; return null; } finally { done = true; clearTimeout(t); } }
-  /** The best pages of all. `found` says how many pages have each word. When the host of the rest does not answer, the others answer alone. */
+  /** What the rest says, or null when its host fails or takes too long once the `others` are there. Then `o.silent` says why. `o.left` is how long it may still take in this search. */
+  async ask(p, others, o) {
+    let done = false, t, from = 0; const late = new Promise((_, no) => { others.then(() => { if (!done) { from = Date.now(); t = setTimeout(no, o.left, new Error(`the host of the rest did not answer within ${this.patience / 1000} s`)); } }, no); });
+    try { return await Promise.race([p, late]); } catch (e) { o.silent = e; this.lost = Date.now(); return null; } finally { done = true; clearTimeout(t); if (from) o.left = Math.max(0, o.left - (Date.now() - from)); }
+  }
+  /** The best pages of all. `found` says how many pages have each word. When the host of the rest does not answer, the others answer alone, and `silent` says why. */
   async rank(query, { limit = 24 } = {}) {
-    const look = this.large.look(query), far = this.rest && this.ask(this.rest.look(query), look), both = far ? Promise.all([look, far]).then(([a, b]) => (b ? { ...a, words: a.words.map((w, n) => ({ df: (w?.df || 0) + (b.words[n]?.df || 0) })) } : a)) : look; await this.ready;
-    const o = { limit, large: both, of: this.of }, near = [this.large.rank(query, { ...o, look, gone: this.gone }), this.small?.rank(query, o)], l = await Promise.all([...near, far?.then(x => x && this.ask(this.rest.rank(query, { ...o, look: x }), Promise.all(near)))]), from = [0, this.n, this.last], got = l.filter(Boolean); if (got.length === 1) return got[0];
+    const time = { silent: null, left: Date.now() - this.lost < WHILE ? Math.min(AGAIN, this.patience) : this.patience }, look = this.large.look(query), far = this.rest && this.ask(this.rest.look(query), look, time), both = far ? Promise.all([look, far]).then(([a, b]) => (b ? { ...a, words: a.words.map((w, n) => ({ df: (w?.df || 0) + (b.words[n]?.df || 0) })) } : a)) : look; await this.ready;
+    const o = { limit, large: both, of: this.of }, near = [this.large.rank(query, { ...o, look, gone: this.gone }), this.small?.rank(query, o)], l = await Promise.all([...near, far?.then(x => x && this.ask(this.rest.rank(query, { ...o, look: x }), Promise.all(near), time))]), from = [0, this.n, this.last], got = l.filter(Boolean); if (got.length === 1) return { ...got[0], silent: time.silent };
     const all = l.flatMap((x, n) => x?.hits.map(h => ({ ...h, page: h.page + from[n] })) || []);
-    // More than one may have a page that is called like the question. Only the best known of them is meant.
-    all.filter(h => h.name === 1).sort((x, y) => y.worth - x.worth).slice(1).forEach(h => { h.name = 0.45; h.score -= 0.55; }); all.sort((x, y) => y.score - x.score || x.page - y.page); let hits = all.slice(0, limit);
+    // More than one may have a page that is called like the question. Only the best known of them is meant. None is lost by it: two of them may be one page, as it was and as it is.
+    const order = (x, y) => y.score - x.score || x.page - y.page, best = l => { const top = l.sort(order).slice(0, limit); top.filter(h => h.name === 1).sort((x, y) => y.worth - x.worth).slice(1).forEach(h => { h.name = 0.45; h.score -= 0.55; }); return top.sort(order); }; let hits = best(all.map(h => ({ ...h })));
     // The texts of what was found in the rest come now, so that nobody is shown a page that cannot be read. They are kept, and whoever asks for them next does not wait.
-    if (l[2]) { const own = h => h.page < this.last, there = hits.filter(h => !own(h)), here = this.pages(hits.filter(own).map(h => h.page)); if (there.length && !(await this.ask(this.pages(there.map(h => h.page)), here))) hits = all.filter(own).slice(0, limit); else this.silent = null; await here; }
-    return { ...got[0], found: (l[1] || got[0]).found, seen: got.reduce((s, x) => s + x.seen, 0), hits };
+    if (l[2]) { const own = h => h.page < this.last, there = hits.filter(h => !own(h)), here = this.pages(hits.filter(own).map(h => h.page)); if (there.length && !(await this.ask(this.pages(there.map(h => h.page)), here, time))) hits = best(all.filter(own)); await here; }
+    return { ...got[0], found: (l[1] || got[0]).found, seen: got.reduce((s, x) => s + x.seen, 0), hits, silent: time.silent };
   }
   async each(what, list) { const by = new Map(), at = new Map(); for (const i of list) { const [far, k, from] = this.where(i); if (!by.has(far)) by.set(far, [from, []]); by.get(far)[1].push(k); } await Promise.all([...by].map(async ([far, [from, l]]) => { for (const d of await far[what](l)) at.set(d.page + from, { ...d, page: d.page + from }); })); return list.map(i => at.get(i)); }
   pages(list) { return this.each('pages', list); }

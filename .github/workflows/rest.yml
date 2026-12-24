@@ -12,6 +12,12 @@ on:
         description: Put it into R2 and publish it. Without this it is only made and measured.
         type: boolean
         default: true
+      from:
+        description: Only join the shares that this run made, when its last step failed
+        default: ''
+      read:
+        description: With "from", the day of the files that it read, as 20261220
+        default: ''
 
 permissions:
   contents: read
@@ -32,6 +38,7 @@ defaults:
 
 jobs:
   plan:
+    if: inputs.from == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -111,13 +118,15 @@ jobs:
         with: { name: "share-${{ matrix.share }}", path: out, retention-days: 5, compression-level: 0 }
   finish:
     needs: [plan, share]
+    if: always() && !cancelled() && (needs.share.result == 'success' || inputs.from != '')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
       contents: write
       actions: write
     env:
-      READ: ${{ needs.plan.outputs.date }}
+      READ: ${{ inputs.read || needs.plan.outputs.date }}
+      RUN: ${{ inputs.from || github.run_id }}
       HOST: ${{ inputs.host }}
     steps:
       - uses: actions/checkout@v5
@@ -125,11 +134,11 @@ jobs:
         with: { node-version: 22 }
       - run: df -h / | tail -1
       - uses: actions/download-artifact@v5
-        with: { name: plan, path: plan }
+        with: { name: plan, path: plan, run-id: "${{ env.RUN }}", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v5
-        with: { pattern: known-*, path: known, merge-multiple: true }
+        with: { pattern: known-*, path: known, merge-multiple: true, run-id: "${{ env.RUN }}", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v5
-        with: { pattern: share-*, path: shares, merge-multiple: true }
+        with: { pattern: share-*, path: shares, merge-multiple: true, run-id: "${{ env.RUN }}", github-token: "${{ github.token }}" }
       - name: Join the shares
         run: |
           NAME=$(date -u +%Y%m%d%H%M); echo "NAME=$NAME" >> "$GITHUB_ENV"; mkdir -p x/b
@@ -156,7 +165,7 @@ jobs:
       - name: Read it as a browser does
         if: inputs.publish
         run: |
-          for f in $(ls "x/b/$NAME" | shuf -n 20); do S=$(stat -c %s "x/b/$NAME/$f"); A=$((S / 3)); B=$((A + 999 < S ? A + 999 : S - 1)); C=$(curl -sS -r "$A-$B" -H 'Origin: https://theoko.github.io' -D head -o got -w '%{http_code}' "$HOST/b/$NAME/$f"); test "$C" = 206; grep -qi '^access-control-allow-origin:' head; tail -c "+$((A + 1))" "x/b/$NAME/$f" | head -c "$((B - A + 1))" | cmp - got; done; echo "20 parts are what they should be"
+          for f in $(ls "x/b/$NAME" | shuf -n 20); do S=$(stat -c %s "x/b/$NAME/$f"); A=$((S / 3)); B=$((A + 999 < S ? A + 999 : S - 1)); C=$(curl -sS -r "$A-$B" -H 'Origin: https://theoko.github.io' -D head -o got -w '%{http_code}' "$HOST/b/$NAME/$f"); test "$C" = 206; grep -qi '^access-control-allow-origin:' head; test "$(stat -c %s got)" = "$((B - A + 1))"; cmp -n "$((B - A + 1))" -i "$A:0" "x/b/$NAME/$f" got; done; echo "20 parts are what they should be"
       - name: Keep it
         if: inputs.publish
         run: |
