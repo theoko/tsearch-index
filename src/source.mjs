@@ -4,7 +4,7 @@ import fs from 'node:fs'; import { lines } from './top.mjs'; import { EN, EL } f
 export const GREEK_SHARE = 1 / 8;
 const few = (l, n) => (l.length > n ? Array.from({ length: n }, (_, i) => l[Math.floor(i * l.length / n)]) : l);
 /** Other names as a list. Records of before 25 December 2026 have one already. */
-const names = r => (typeof r[ALSO] === 'string' ? r[ALSO].split('|').filter(Boolean) : r[ALSO] || []);
+export const names = r => (typeof r[ALSO] === 'string' ? r[ALSO].split('|').filter(Boolean) : r[ALSO] || []);
 /** One page of the index from an English record, a Greek one, or both. */
 export function join(en, el) {
   if (!el) return { wiki: EN, time: en[TIME], t: en[T], e: '', b: en[B], g: '', to: few(en[TO], 32), also: names(en), more: en[MORE], says: en[SAYS], pop: en[KNOWN], item: en[ITEM] }; if (!en) return { wiki: EL, time: el[TIME], t: el[T], e: '', b: el[B], g: '', toG: few(el[TO], 32), also: names(el), more: el[MORE], says: el[SAYS], pop: el[KNOWN] * GREEK_SHARE, item: el[ITEM] };

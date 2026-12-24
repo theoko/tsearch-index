@@ -1,14 +1,18 @@
 // What changed in Wikipedia since the large index was made: which pages, what they say now, and a small index of them.
-// State, as it is published beside the index: { base, since: { el, en }, wait: { "en:123": [edited, noticed, tries] }, got: { "en:123": record or 0 }, day, hot: { "en:123": standing } }. Pages go by their number, which a new title does not change.
-import { record, T, B, ITEM, KNOWN, TO, ALSO, ID, TIME, MORE, SAYS } from './record.mjs'; import { join } from './source.mjs'; import { EN, EL } from '../web/far.js';
+// State, as it is published beside the index: { base, from: what day its files were of, since: { el, en }, wait: { "en:123": [edited, noticed, tries] }, got: { "en:123": record or 0 }, day, hot: { "en:123": standing } }. Pages go by their number, which a new title does not change.
+import { record, T, B, ITEM, KNOWN, TO, ALSO, ID, TIME, MORE, SAYS, NAMES } from './record.mjs'; import { join, names } from './source.mjs'; import { EN, EL } from '../web/far.js';
 export const SETTLE = 30 * 60, AT_MOST = 3 * 3600, LAG = 6 * 3600, WIKIS = ['el', 'en'], ASK = 50, NEWS = 4;
 const num = iso => Math.floor(Date.parse(iso) / 1000), iso = s => new Date(s * 1000).toISOString().slice(0, 19) + 'Z';
 export const FIELDS = 'title|opening_text|timestamp|wikibase_item|popularity_score|incoming_links|redirect|category|outgoing_link|page_id|namespace';
 /** A state for an index that was made from what Wikipedia said at `since` (seconds). */
-export const begin = (base, since) => ({ base, since: { el: since, en: since }, wait: {}, got: {}, day: '', hot: {} });
+export const begin = (base, since) => ({ base, from: since, since: { el: since, en: since }, wait: {}, got: {}, day: '', hot: {} });
 
-/** The state for a large index that was read anew from Wikipedia's weekly files. What the last state had and those files did not have yet goes on. */
-export const carry = (old, base, name, since) => ({ ...begin(name, since), got: Object.fromEntries(Object.entries(old.got).filter(([key, r]) => (r ? !(base.own(key)?.[4] >= r[TIME]) : base.own(key)))), hot: old.hot || {}, day: old.day || '' });
+/** The state for a large index that was read anew from Wikipedia's weekly files. What the last state had and those files did not have yet goes on. When the files are the same as before, nothing has to be noticed again.
+ *  The other names that the files have stay: what an older run kept may be fewer. */
+export const carry = (old, base, name, since) => {
+  const more = (r, own) => { if (r && own) r[ALSO] = [...new Set([...names(r), ...names(Object.assign([], { [ALSO]: own[2] }))])].slice(0, NAMES).join('|'); return r; }, got = Object.fromEntries(Object.entries(old.got).filter(([key, r]) => (r ? !(base.own(key)?.[4] >= r[TIME]) : base.own(key))).map(([key, r]) => [key, more(r, base.own(key))]));
+  return { ...begin(name, since), ...(old.from === since ? { since: old.since, wait: old.wait } : {}), got, hot: old.hot || {}, day: old.day || '' };
+};
 
 /** What the large index knows. rows: for each of its pages what source.mjs keeps: [[title, standing, other names, number, last edit, words of the body, what it is] or 0 for English, the same for Greek, Wikidata number]. */
 export class Base {
