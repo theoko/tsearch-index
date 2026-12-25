@@ -2,7 +2,10 @@ name: All other pages
 
 # Makes the index of all English pages that the large index does not have, about 6.5 million, and puts it into Cloudflare R2. Five machines read Wikimedia's weekly files, six make an index of a share each, and one joins them.
 # The hourly run publishes it: it takes the newest release whose name begins with "rest-".
+# It runs each week, when Wikimedia has new files, and after the best known pages were chosen anew: those that are no longer among them belong here.
 on:
+  schedule:
+    - cron: "41 3 * * 3"
   workflow_dispatch:
     inputs:
       host:
@@ -27,6 +30,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
   FILES: https://dumps.wikimedia.org/other/cirrus_search_index
   AGENT: static-index/1.0
   GH_TOKEN: ${{ github.token }}
@@ -127,7 +131,7 @@ jobs:
     env:
       READ: ${{ inputs.read || needs.plan.outputs.date }}
       RUN: ${{ inputs.from || github.run_id }}
-      HOST: ${{ inputs.host }}
+      HOST: ${{ inputs.host || 'https://index.teddysearch.com' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -153,21 +157,25 @@ jobs:
           BIG=$(node -p 'JSON.parse(require("fs").readFileSync("plan/plan.json")).large'); gh release download "base-$BIG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C x/b; rm big/index.tar
           put() { node -e 'const f=require("fs"),[b,n]=process.argv.slice(1),j=p=>JSON.parse(f.readFileSync(p)),l={path:`b/${b}/`,head:j(`x/b/${b}/head.json`)};f.writeFileSync("x/now.json",JSON.stringify({pages:l.head.pages,large:l,...(n?{rest:{path:`b/${n}/`,head:j(`x/b/${n}/head.json`)}}:{})}))' "$BIG" "$1"; }
           put; node --max-old-space-size=9000 trial/wide.mjs site x 0/1 | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"; put "$NAME"; node --max-old-space-size=9000 trial/wide.mjs site x 0/1 60 | tee -a "$GITHUB_STEP_SUMMARY"
+      # 10 GB cost nothing. Older ones stay until the owner of the bucket says that they may go, so when there is no room for another one this stops and the one that is read now stays.
       - name: Put it into R2
-        if: inputs.publish
+        if: env.PUBLISH == 'true'
         env:
           R2: ${{ secrets.R2 }}
         run: |
+          node src/r2.mjs ls r2:b/
+          HAVE=$(node src/r2.mjs ls r2: --recursive --summarize | grep -oE 'Total Size: [0-9]+' | grep -oE '[0-9]+'); NEW=$(cat "x/b/$NAME"/* | wc -c); echo "$HAVE bytes are there, $NEW come"
+          test "$((HAVE + NEW))" -le 9900000000 || { echo "::error::No room for it in the 10 GB of R2 that cost nothing. An older index has to go first."; exit 1; }
           aws configure set default.s3.max_concurrent_requests 64
           time node src/r2.mjs cp "x/b/$NAME" "r2:b/$NAME" --recursive --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
           node src/r2.mjs ls "r2:b/$NAME/" --summarize | tail -2 | tr -s ' \n' ' ' | tee there; echo; test "$(cat there | grep -oE '[0-9]+' | tr '\n' ' ')" = "$(ls "x/b/$NAME" | wc -l) $(cat "x/b/$NAME"/* | wc -c) "
       # Readers get parts of files, straight from the host. The part must be the one that is here.
       - name: Read it as a browser does
-        if: inputs.publish
+        if: env.PUBLISH == 'true'
         run: |
           for f in $(ls "x/b/$NAME" | shuf -n 20); do S=$(stat -c %s "x/b/$NAME/$f"); A=$((S / 3)); B=$((A + 999 < S ? A + 999 : S - 1)); C=$(curl -sS -r "$A-$B" -H 'Origin: https://theoko.github.io' -D head -o got -w '%{http_code}' "$HOST/b/$NAME/$f"); test "$C" = 206; grep -qi '^access-control-allow-origin:' head; test "$(stat -c %s got)" = "$((B - A + 1))"; cmp -n "$((B - A + 1))" -i "$A:0" "x/b/$NAME/$f" got; done; echo "20 parts are what they should be"
       - name: Keep it
-        if: inputs.publish
+        if: env.PUBLISH == 'true'
         run: |
           gh release create "rest-$NAME" rest.json --repo "$GITHUB_REPOSITORY" --latest=false --title "All other pages $NAME" --notes "Where the index of the English pages stands that the large index does not have, from Wikimedia's search files of $READ. Texts: Wikipedia, CC BY-SA 4.0."
           gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"

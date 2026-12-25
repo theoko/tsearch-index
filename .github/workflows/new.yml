@@ -84,3 +84,5 @@ jobs:
           mv out/b/rows.gz out/rows.gz; tar -cf out/index.tar -C out/b "$NAME"; ls -la out
           gh release create "base-$NAME" out/index.tar out/rows.gz out/en.gz out/el.gz out/meta.json $(ls out/moves.gz 2> /dev/null) --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "All Greek pages and the best known English ones, from Wikimedia's search files of $(date -u +%F). Texts: Wikipedia, CC BY-SA 4.0."
           gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"
+          # The pages that are no longer among the best known ones are in no index until all others are made again.
+          gh workflow run rest.yml --repo "$GITHUB_REPOSITORY"
