@@ -12,9 +12,9 @@ for (let i = 0; i < picks.length; i += 8) for (const [k, d] of (await first.page
   const at = new Set(); while (at.size < size) at.add(Math.floor(chance() * l.length)); asked.push({ page: picks[i + k], size, q: [...at].sort((a, b) => a - b).map(x => l[x]).join(' ') });
 }
 console.log(asked.slice(0, 9).map(x => x.q).join(' | '));
-for (const way of ways) {
-  const I = open(now, root, get, { rest: true }); for (const f of [I.rest, I.large]) { const [whole, l, more] = way === 'all' ? [1e9, 1e9, 1e9] : way.split(':').map(x => x * 1024); f.whole = whole; f.list = l; f.more = more; } await I.start(); const rows = [], was = { ...I.cost }; let silent = 0;
+for (const name of ways) {
+  const [way, v] = name.split('/').reverse(), I = (v ? await import(`./${v}/index.js`) : { open }).open(now, root, get, { rest: true }); for (const f of [I.rest, I.large]) { const [whole, l, more] = way === 'all' ? [1e9, 1e9, 1e9] : way.split(':').map(x => x * 1024); f.whole = whole; f.list = l; f.more = more; } await I.start(); const rows = [], was = { ...I.cost }; let silent = 0;
   for (let i = 0; i < asked.length; i += 4) await Promise.all(asked.slice(i, i + 4).map(async x => { const r = await I.rank(x.q, { limit: 24 }); if (r.silent) silent++; rows.push({ size: x.size, at: 1 + r.hits.findIndex(h => h.page === x.page) }); }));
   const share = (l, k) => +(100 * l.filter(r => r.at && r.at <= k).length / l.length).toFixed(1), of = l => [share(l, 1), share(l, 10), share(l, 24)], c = x => Math.round((I.cost[x] - was[x]) / rows.length);
-  console.log(JSON.stringify({ way, pages: rows.length, silent, 'first, among 10, among 24': of(rows), ...Object.fromEntries([2, 3, 4].map(s => [`${s} words`, of(rows.filter(r => r.size === s))])), kB: Math.round(c('bytes') / 1000), requests: c('requests') }));
+  console.log(JSON.stringify({ way: name, pages: rows.length, silent, 'first, among 10, among 24': of(rows), ...Object.fromEntries([2, 3, 4].map(s => [`${s} words`, of(rows.filter(r => r.size === s))])), kB: Math.round(c('bytes') / 1000), requests: c('requests') }));
 }
