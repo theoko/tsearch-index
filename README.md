@@ -25,7 +25,18 @@ An index is published only when at least 97 of 100 titles bring their own page f
 
 Every file is cut into parts of 256 kB, because GitHub Pages fetches a whole part before it answers with a piece of it.
 
-Lists that are 640 kB together are read whole. Of longer ones a search reads the first 24 kB each, and at most 384 kB more when too few pages have all words. Two tests say what other limits would do. For 1,655 questions that people asked Google less reading is as good (`trial/deeper.mjs`): the answer stands among the first ten in 56.0% with 128 kB and 128 kB too. For two to four words that somebody remembers of a page it is not (`trial/known.mjs`): of 900 pages 47.8% are among the first ten, 40.4% with the lower limits, and 56.9% if every list were read whole.
+Lists that are 256 kB together are read whole. Of longer ones a search first reads the beginning, 24 kB each. When fewer than ten pages have all words, it reads on, 1 MB at the most, and only where such a page can stand: a page with all words is on every list, so it is on the shortest one, and of the others only the pieces matter in which the pages of the shortest one would be.
+
+Two tests say what this gives, against reading an equal part of every list:
+
+| | before | now | every list whole |
+| --- | --- | --- | --- |
+| 900 pages, each looked for with two to four words from its text: among the first ten | 47.8% | 55.7% | 56.9% |
+| what a search fetches for that | 571 kB | 488 kB | 1,085 kB |
+| 828 questions that people asked Google: the answer stands among the first ten | 54.2% | 54.1% | |
+| what a search fetches for that | 849 kB | 772 kB | |
+
+They are `trial/known.mjs` and `trial/deeper.mjs`.
 
 What comes first is decided by general rules and by counts from the index itself, never by an exception for a single search:
 

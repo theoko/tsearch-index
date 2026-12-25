@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // What more reading would bring: the questions that people typed into Google, asked of the published index with the present limits and with others. The answer has to stand in the title or the opening text of a page that was found.
 // The best known pages come from a folder, because GitHub Pages stops answering a machine that asks a hundred times a second. All others come from their host.
+// A way that begins with a name and a slash is tried with the reader in the folder of that name beside this file.
 // Usage: node trial/deeper.mjs <folder of the site> <folder of the large index> <address of the published index, ending in a slash> <part, as 0/8> <whole:list:more in kB, or "all"> …
 import { core } from '../src/judge.mjs'; import { ASKED, part, sum, says, flat } from './wide.mjs'; import { open } from '../web/index.js'; import { overHttp } from '../web/far.js'; import { fromDisk } from '../src/hour.mjs';
 const [site, dir, root, p, ...ways] = process.argv.slice(2), { E, Wide } = await core(site), now = await (await fetch(`${root}now.json?deeper=${Date.now()}`)).json(), list = part(ASKED(), p), get = path => (/^https:/.test(path) ? overHttp(path) : fromDisk(dir)); now.small = undefined;

@@ -1,7 +1,7 @@
 // One index. A search reads small pieces of a few large files, from any host that answers requests for a part of a file.
 // Page numbers follow standing: page 0 is the best known, so the beginning of every list holds the pages that matter most. No DOM here.
 import { In, UTF, before } from './bytes.js'; import { terms, words, RULES } from './terms.js';
-export const FORMAT = 2, TOP = 15, LIST = 24 << 10, CHUNKS = 8, DEEP = 384 << 10, WHOLE = 640 << 10, SLOT = 4096;
+export const FORMAT = 2, TOP = 15, LIST = 24 << 10, CHUNKS = 8, DEEP = 1024 << 10, WHOLE = 256 << 10, CHEAP = 64 << 10, GAP = 8 << 10, ENOUGH = 10, SLOT = 4096;
 /** What a key of the dictionary says about a name: it is the title, the title in the Greek Wikipedia, another name that leads there, or a title without its word in brackets. A page that has a name twice keeps the first of these. */
 export const TITLE = 0, GREEK = 1, OTHER = 2, BARE = 3;
 /** Which wiki a page comes from. */
@@ -82,9 +82,8 @@ export class Far {
     await Promise.all(l.map(async t => { t.idf = idf(all[t.n]) / sum; const end = whole ? t.bytes : Math.min(t.bytes, t.best + t.skip + this.list); this.open(t, await this.files.read('post', t.from, t.from + end), end); }));
     // What is known of each page so far, by columns and not by objects: a common word brings half a million of them. `slot` finds the row of a page.
     const room = l.reduce((x, t) => x + t.size, 0) + names.length + inside.reduce((x, g) => x + g.pages.length, 0), c = new Rows(room), count = (t, from) => { const unit = t.idf, b = bit(t.n), { pages, weights } = t; for (let j = from; j < t.size; j++) { const k = c.slot(pages[j]); c.s[k] += unit * weights[j] / TOP; c.has[k] |= b; } }; for (const t of l) count(t, 0);
-    // Few pages with all the words: there may be more behind the beginnings that were read. All lists are read on, down to the same standing, as far as `more` allows.
-    const ends = l.filter(t => t.horizon < Infinity), every = l.reduce((x, t) => x | bit(t.n), 0); this.deep = false;
-    if (l.length > 1 && ends.length) { let both = 0; for (let k = 0; k < c.n; k++) if (c.has[k] === every) both++; if (both < 10) { this.deep = true; this.rounds++; let a = Math.min(...ends.map(t => t.horizon)), b = this.h.pages; const cost = i => ends.reduce((x, t) => x + t.reach(i)[1], 0); if (cost(b) > this.more) while (b - a > 256) { const m = Math.floor((a + b) / 2); if (cost(m) > this.more) b = m; else a = m; } else a = b; await Promise.all(ends.map(async t => { const [k, n] = t.reach(a), was = t.size; if (n) { t.more(await this.files.read('post', t.from + t.seen, t.from + t.seen + n), k); count(t, was); } })); } }
+    // Few pages with all the words: there may be more behind the beginnings that were read.
+    const every = l.reduce((x, t) => x | bit(t.n), 0); this.deep = false; if (l.length > 1) await this.deepen(l, c, every, count);
     const name = this.named(names, query), inner = new Map(), rare = new Map(q.map((w, n) => [w, idf(all[n] || 0.5) / sum])); for (const g of inside) { const x = (g.long > 2 ? W.inside : W.two) * g.q.reduce((s, w) => s + (rare.get(w) || 0), 0) + (g.long > 2 ? W.long : 0); for (const [i, v] of this.named(g.pages, query)) inner.set(i, Math.max(inner.get(i) || 0, x * v.name)); }
     for (const [i, x] of inner) c.plus[c.slot(i)] = x; for (const [i, x] of name) c.plus[c.slot(i)] = x.name;
     const parts = new Map(), part = has => { let x = parts.get(has); if (x === undefined) parts.set(has, x = l.reduce((x, t) => x + (has & bit(t.n) ? t.idf : 0), 0)); return x; }, score = (s, has, k) => W.often * s + W.has * part(has) + W.known * c.prior[k] + c.plus[k], open = l.filter(t => t.horizon < Infinity), low = new Float64Array(c.n); let seen = 0;
@@ -94,11 +93,25 @@ export class Far {
     if (open.length) {
       // What a page may still gain from the part of a list that was not read: no more than the least of the list's best pages.
       const top = best(), bar = top.length === limit ? low[top[limit - 1]] : 0, most = open.reduce((x, t) => x + W.often * t.idf * t.least / TOP + W.has * t.idf, 1e-9), ask = [], jobs = new Map();
-      for (let k = 0; k < c.n; k++) { if (low[k] + most <= bar || low[k] === -Infinity) continue; const miss = open.filter(t => !(c.has[k] & bit(t.n)) && c.page[k] > t.horizon); if (!miss.length) continue; const high = score(c.s[k] + miss.reduce((s, t) => s + t.idf * t.least / TOP, 0), miss.reduce((x, t) => x | bit(t.n), c.has[k]), k); if (high > bar) ask.push({ k, miss, high }); }
+      for (let k = 0; k < c.n; k++) { if (low[k] + most <= bar || low[k] === -Infinity) continue; const miss = open.filter(t => !((c.has[k] | c.lacks[k]) & bit(t.n)) && c.page[k] > t.horizon); if (!miss.length) continue; const high = score(c.s[k] + miss.reduce((s, t) => s + t.idf * t.least / TOP, 0), miss.reduce((x, t) => x | bit(t.n), c.has[k]), k); if (high > bar) ask.push({ k, miss, high }); }
       for (const { k, miss } of ask.sort((a, b) => b.high - a.high)) for (const t of miss) { const n = t.chunk(c.page[k]); if (n < 0) continue; const id = t.n + ':' + n; if (!jobs.has(id)) { if (jobs.size >= CHUNKS) continue; jobs.set(id, { t, n, rows: [] }); } jobs.get(id).rows.push(k); }
       if (jobs.size) { this.rounds++; await Promise.all([...jobs.values()].map(async ({ t, n, rows }) => { const [from, to, first] = t.where(n), b = await this.files.read('post', t.from + from, t.from + to), x = { pages: new Int32Array(b.length), weights: new Uint8Array(b.length), size: 0 }; run(b, 0, b.length, first, x); const m = new Map(rows.map(k => [c.page[k], k])); for (let j = 0; j < x.size; j++) { const k = m.get(x.pages[j]); if (k !== undefined) { c.s[k] += t.idf * x.weights[j] / TOP; c.has[k] |= bit(t.n); low[k] = score(c.s[k], c.has[k], k); } } })); }
     }
     return { q, found: q.map((w, n) => ({ w, df: all[n] })), seen, hits: best().map(k => { const i = c.page[k], x = name.get(i); return { page: i, score: low[k], name: x?.name || 0, worth: x?.worth || 0, has: bits(c.has[k]) }; }) };
+  }
+  /** Looks for more pages that have all the words. Such a page is on every list, so it is on the lists that are known to their end, and of the others only the pieces are read where one of those pages would stand. When no list is known to its end, the shortest is read first.
+   *  What is cheapest comes first, because each word that a page lacks leaves fewer to look for. `more` is the most that all this may read. */
+  async deepen(l, c, every, count) {
+    const all = () => { let n = 0; for (let k = 0; k < c.n; k++) if (c.has[k] === every) n++; return n; }; let todo = l.filter(t => t.horizon < Infinity), left = this.more, rows = null; if (!todo.length || all() >= ENOUGH) return;
+    while (todo.length) {
+      const shut = l.reduce((x, t) => (todo.includes(t) ? x : x | bit(t.n)), 0); if (shut && !rows) { rows = []; for (let k = 0; k < c.n; k++) if ((c.has[k] & shut) === shut) rows.push(k); }
+      if (rows && !rows.some(k => c.has[k] !== every)) return;
+      const plan = todo.map(t => { if (!rows) { const [to, bytes] = t.reach(this.h.pages); return { t, to, cost: bytes }; } const ranges = t.ranges(rows.filter(k => !(c.has[k] & bit(t.n))).map(k => c.page[k])); return { t, ranges, cost: ranges.reduce((x, [a, b]) => x + t.where(b)[1] - t.where(a)[0], 0) }; }).sort((a, b) => a.cost - b.cost), now = plan.filter((x, n) => (n ? rows && x.cost <= CHEAP : true) && (left -= x.cost) >= 0); if (!now.length) return;
+      this.deep = true; this.rounds++; await Promise.all(now.map(async ({ t, to, ranges }) => {
+        if (!ranges) { const was = t.size, from = t.from + t.seen; t.more(await this.files.read('post', from, from + t.reach(this.h.pages)[1]), to); count(t, was); return; }
+        const b = bit(t.n), want = new Map(rows.filter(k => !(c.has[k] & b)).map(k => [c.page[k], k])); await Promise.all(ranges.map(async ([a, z]) => { const from = t.where(a)[0], got = await this.files.read('post', t.from + from, t.from + t.where(z)[1]); for (let n = a; n <= z; n++) { const [x, y, first] = t.where(n), p = { pages: new Int32Array(y - x), weights: new Uint8Array(y - x), size: 0 }; run(got, x - from, y - from, first, p); for (let j = 0; j < p.size; j++) { const k = want.get(p.pages[j]); if (k !== undefined) { c.s[k] += t.idf * p.weights[j] / TOP; c.has[k] |= b; } } } })); for (const k of want.values()) if (!(c.has[k] & b)) c.lacks[k] |= b; rows = rows.filter(k => c.has[k] & b);
+      })); const done = new Set(now.map(x => x.t)); todo = todo.filter(t => !done.has(t)); if (all() >= ENOUGH) return;
+    }
   }
   /** Opens a list: first its best pages, then all others from the best known page on, in pieces with a table of where each begins. */
   open(t, b, end) {
@@ -109,6 +122,8 @@ export class Far {
     // reach(i): which piece ends the list for pages up to i, and how many bytes lie between here and there.
     t.reach = i => { let a = k, z = n; while (a < z) { const m = (a + z) >> 1; if (first[m] < i) a = m + 1; else z = m; } return [a, from[a] - from[k]]; }; t.more = (b, to) => { const base = from[k]; t.pages = grown(t.pages, t.size, t.size + b.length); t.weights = grown(t.weights, t.size, t.size + b.length); for (; k < to; k++) run(b, from[k] - base, from[k + 1] - base, first[k], t); known(); };
     t.chunk = i => { let a = k, z = n - 1; if (i > p) return -1; while (a < z) { const m = (a + z + 1) >> 1; if (first[m] < i) a = m; else z = m - 1; } return a; }; t.where = i => [from[i], from[i + 1], first[i]];
+    // ranges(pages): the pieces after those that are there in which these pages would stand, as [first piece, last piece]. What lies between two of them is read too when it is short.
+    t.ranges = l => { const need = [...new Set(l.filter(i => i > t.horizon).map(t.chunk))].filter(n => n >= k).sort((a, b) => a - b), out = []; for (const n of need) { const o = out.at(-1); if (o && from[n] - from[o[1] + 1] <= GAP) o[1] = n; else out.push([n, n]); } return out; };
   }
   /** Records of pages from a file of slots, by page number. */
   async records(name, list, open) {
@@ -127,7 +142,7 @@ const grown = (l, had, n) => { const x = new l.constructor(n); x.set(l.subarray(
 /** A table of pages that grows by itself: what is known of the page in row k stands at k in every column. */
 class Rows {
   constructor(room) { this.n = 0; this.make(Math.max(64, room)); }
-  make(room) { const old = this.n; for (const [k, T] of [['page', Int32Array], ['s', Float64Array], ['has', Int32Array], ['plus', Float64Array], ['prior', Float64Array]]) this[k] = old ? grown(this[k], old, room) : new T(room); this.room = room; this.mask = (2 << (31 - Math.clz32(room * 2 - 1))) - 1; this.at = new Int32Array(this.mask + 1); for (let k = 0; k < old; k++) { let h = this.hash(this.page[k]); while (this.at[h]) h = (h + 1) & this.mask; this.at[h] = k + 1; } }
+  make(room) { const old = this.n; for (const [k, T] of [['page', Int32Array], ['s', Float64Array], ['has', Int32Array], ['lacks', Int32Array], ['plus', Float64Array], ['prior', Float64Array]]) this[k] = old ? grown(this[k], old, room) : new T(room); this.room = room; this.mask = (2 << (31 - Math.clz32(room * 2 - 1))) - 1; this.at = new Int32Array(this.mask + 1); for (let k = 0; k < old; k++) { let h = this.hash(this.page[k]); while (this.at[h]) h = (h + 1) & this.mask; this.at[h] = k + 1; } }
   hash(i) { return (Math.imul(i, 0x9e3779b1) >>> 7) & this.mask; }
   /** The row of page i, a new one if it has none. */
   slot(i) { let h = this.hash(i); for (let k; (k = this.at[h]); h = (h + 1) & this.mask) if (this.page[k - 1] === i) return k - 1; if (this.n === this.room) { this.make(this.room * 2); return this.slot(i); } this.page[this.n] = i; this.at[h] = ++this.n; return this.n - 1; }

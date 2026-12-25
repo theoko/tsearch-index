@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A page that somebody remembers: a few words from its own text, and whether the page is found. The same with other limits of reading, and with every list read whole.
 // The best known pages come from a folder, as in deeper.mjs. All others come from their host.
+// A way that begins with a name and a slash is tried with the reader in the folder of that name beside this file.
 // Usage: node trial/known.mjs <folder of the site> <folder of the large index> <address of the published index, ending in a slash> <how many pages> <whole:list:more in kB, or "all"> …
 import { open } from '../web/index.js'; import { overHttp } from '../web/far.js'; import { fromDisk } from '../src/hour.mjs'; import { terms, words } from '../web/terms.js';
 const [, dir, root, many, ...ways] = process.argv.slice(2), now = await (await fetch(`${root}now.json?known=${Date.now()}`)).json(), get = path => (/^https:/.test(path) ? overHttp(path) : fromDisk(dir)); now.small = undefined;
