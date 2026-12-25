@@ -1,7 +1,7 @@
 // One index. A search reads small pieces of a few large files, from any host that answers requests for a part of a file.
 // Page numbers follow standing: page 0 is the best known, so the beginning of every list holds the pages that matter most. No DOM here.
 import { In, UTF, before } from './bytes.js'; import { terms, words, RULES } from './terms.js';
-export const FORMAT = 2, TOP = 15, LIST = 24 << 10, CHUNKS = 8, DEEP = 384 << 10, WHOLE = 640 << 10, SLOT = 4096;
+export const FORMAT = 2, TOP = 15, LIST = 24 << 10, CHUNKS = 8, DEEP = 128 << 10, WHOLE = 128 << 10, SLOT = 4096;
 /** What a key of the dictionary says about a name: it is the title, the title in the Greek Wikipedia, another name that leads there, or a title without its word in brackets. A page that has a name twice keeps the first of these. */
 export const TITLE = 0, GREEK = 1, OTHER = 2, BARE = 3;
 /** Which wiki a page comes from. */
