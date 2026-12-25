@@ -25,7 +25,7 @@ An index is published only when at least 97 of 100 titles bring their own page f
 
 Every file is cut into parts of 256 kB, because GitHub Pages fetches a whole part before it answers with a piece of it.
 
-Lists that are 128 kB together are read whole. Of longer ones a search reads the first 24 kB each, and at most 128 kB more when too few pages have all words. Reading more did not help: over 1,655 questions that people asked Google, the answer stood among the first ten as often (56.0%) with these limits as with five times as much of a list, and a search fetches 611 kB instead of 839 (`trial/deeper.mjs`).
+Lists that are 128 kB together are read whole. Of longer ones a search reads the first 24 kB each, and at most 128 kB more when too few pages have all words. Reading more did not help: over 1,655 questions that people asked Google, the answer stood among the first ten as often (56.0%) with these limits as with 640 kB and 384 kB, and a search fetches 611 kB instead of 839 (`trial/deeper.mjs`).
 
 What comes first is decided by general rules and by counts from the index itself, never by an exception for a single search:
 
