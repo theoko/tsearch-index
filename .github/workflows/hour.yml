@@ -5,11 +5,6 @@ on:
   schedule:
     - cron: "11,31,51 * * * *"
   workflow_dispatch:
-    inputs:
-      week:
-        description: Put the changes into a new large index now, and not only when the last one is a week old
-        type: boolean
-        default: false
   push:
     branches: [main]
     paths: ["web/**", "src/**", ".github/workflows/hour.yml"]
@@ -50,7 +45,6 @@ jobs:
       - id: due
         env:
           EVENT: ${{ github.event_name }}
-          WEEK: ${{ inputs.week }}
         run: node src/due.mjs | tee -a "$GITHUB_OUTPUT"
       - name: Fetch the large index
         if: steps.due.outputs.go == 'true'
