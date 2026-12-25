@@ -9,7 +9,7 @@ The files are made by GitHub Actions and are not in this repository. They stand 
 | How often | What happens | Workflow |
 | --- | --- | --- |
 | Every hour | Asks Wikipedia which pages were edited, made, moved or deleted, reads those, and publishes a small index of them beside the large one. A page that is being edited waits half an hour, so that most vandalism is gone again. Once a day the pages that most people read come in and stand higher. Each run starts the next one; to stop them, disable “Update” under Actions. | `hour.yml` |
-| Every week | Puts the changes into a new large index. | `hour.yml` |
+| Every week | Puts the changes into a new large index, and reads anew where the official websites are. Older ones stay among the releases. | `hour.yml` |
 | Every week, on Wednesday | Makes the index of all other pages from Wikipedia's weekly files, when there is room for another one in the 10 GB of R2 that cost nothing. Older ones are not deleted. | `rest.yml` |
 | Every month | Reads Wikipedia's own weekly files from the beginning and chooses the English pages anew. | `read.yml`, then `new.yml` |
 
@@ -67,6 +67,12 @@ Up to twelve pages stand beside each one, and they are chosen by rules as well:
 - first the pages where its readers go on. Wikimedia counts each month [how often a link on one page led to another](https://dumps.wikimedia.org/other/clickstream/), from ten times on and without saying who. The English and the Greek Wikipedia count each for itself (`src/moves.mjs`).
 - then, where too few were counted, the pages that it is tied to most: those that share its links, lead back to it, or are named in its first sentences (`src/ties.mjs`).
 
+## Websites
+
+About 790,000 pages are about something that has an official website: companies, schools, towns, people, programs. `src/sites.mjs` asks a copy of [Wikidata](https://www.wikidata.org/) at the university of Freiburg for all of them each time a large index is made, about 40 seconds of work, and keeps one address for each: the front page before a page inside, one in English or Greek before other languages, and none that Wikidata says is out of date. The address stands behind the texts of the page, and the page is also found by the name of its website: “nbg” brings the National Bank of Greece. When Wikidata does not answer, the websites of the index before are taken.
+
+Nobody has checked these addresses but the editors of Wikidata, so whoever shows one says where it is from.
+
 ## Files
 
 - `src/`: reads Wikipedia, builds the index and the map, and checks them
@@ -75,4 +81,4 @@ Up to twelve pages stand beside each one, and they are chosen by rules as well:
 
 ## Texts
 
-The texts come from [Wikipedia](https://www.wikipedia.org/) and are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each result links to its page, where its authors are listed.
+The texts come from [Wikipedia](https://www.wikipedia.org/) and are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each result links to its page, where its authors are listed. The addresses of the websites come from [Wikidata](https://www.wikidata.org/) and are free of rights (CC0).

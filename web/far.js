@@ -4,8 +4,10 @@ import { In, UTF, before } from './bytes.js'; import { terms, words, RULES } fro
 export const FORMAT = 2, TOP = 15, LIST = 24 << 10, CHUNKS = 8, DEEP = 1024 << 10, WHOLE = 256 << 10, CHEAP = 64 << 10, GAP = 8 << 10, ENOUGH = 10, SLOT = 4096;
 /** What a key of the dictionary says about a name: it is the title, the title in the Greek Wikipedia, another name that leads there, or a title without its word in brackets. A page that has a name twice keeps the first of these. */
 export const TITLE = 0, GREEK = 1, OTHER = 2, BARE = 3;
-/** Which wiki a page comes from. */
-export const EN = 1, EL = 2;
+/** Which wiki a page comes from. The same number says with SITE that the address of a website stands behind the texts. */
+export const EN = 1, EL = 2, SITE = 4;
+/** A page as it stands in the file, for the builder too. */
+export const page = r => { const w = r.num(); return { wiki: w & 3, time: r.num(), t: r.text(), e: r.text(), b: r.text(), g: r.text(), site: w & SITE ? r.text() : '' }; };
 
 /** Reads bytes [from, to) of a file that is stored in parts of the same size, and counts what it cost. */
 export class Files {
@@ -130,8 +132,8 @@ export class Far {
     const need = new Map(await Promise.all(list.map(i => this.slot(name, i)))), out = new Map(); this.rounds++;
     await Promise.all([...need].map(async ([n, first]) => { const b = await this.files.read(name, n * SLOT, (n + 1) * SLOT), r = new In(await inflate(b.subarray(2, 2 + b[0] + b[1] * 256))); for (let i = first; r.more; i++) out.set(i, { page: i, ...open(r) }); })); return list.map(i => out.get(i));
   }
-  /** { page, wiki, time: last edit in seconds, t: title, e: Greek title, b: text, g: Greek text } */
-  pages(list) { return this.records('docs', list, r => ({ wiki: r.num(), time: r.num(), t: r.text(), e: r.text(), b: r.text(), g: r.text() })); }
+  /** { page, wiki, time: last edit in seconds, t: title, e: Greek title, b: text, g: Greek text, site: the address of the official website or '' } */
+  pages(list) { return this.records('docs', list, page); }
   /** The pages that a page is tied to, with their titles, so that one can go on from any of them. */
   near(list) { return !this.h.near ? Promise.resolve(list.map(page => ({ page, near: [] }))) : this.records('near', list, r => { const l = []; for (let n = r.num(); n; n--) l.push([r.num(), r.text()]); return { near: l }; }); }
 }

@@ -72,7 +72,8 @@ jobs:
         run: |
           DATE=${GIVEN:-$(cat "$RUNNER_TEMP/records/date")}; NAME=$(date -u +%Y%m%d%H%M); echo "from the files of $DATE as $NAME"
           test -n "$DATE"; echo "NAME=$NAME" >> "$GITHUB_ENV"
-          NAME=$NAME node --max-old-space-size=13000 src/base.mjs out/b out/en.gz out/el.gz $(ls out/moves.gz 2> /dev/null)
+          src/sites.sh out/sites.gz
+          NAME=$NAME node --max-old-space-size=13000 src/base.mjs out/b out/en.gz out/el.gz "$(ls out/moves.gz 2> /dev/null)" "$(ls out/sites.gz 2> /dev/null)"
           # The files are written in the hours before they are dated, so the changes of the day before are read as well.
           echo "{\"name\":\"$NAME\",\"since\":\"$(date -u -d "$DATE -1 day" +%FT%TZ)\",\"read\":\"$DATE\"}" > out/meta.json; cat out/meta.json
       - name: Search for the titles
@@ -82,7 +83,7 @@ jobs:
           # The newest name is the one that is published. It is given now and not when the work began, because the weekly index may have been made in between.
           MADE=$NAME; NAME=$(date -u +%Y%m%d%H%M); test "$MADE" = "$NAME" || mv "out/b/$MADE" "out/b/$NAME"; sed -i "s/$MADE/$NAME/" out/meta.json; cat out/meta.json
           mv out/b/rows.gz out/rows.gz; tar -cf out/index.tar -C out/b "$NAME"; ls -la out
-          gh release create "base-$NAME" out/index.tar out/rows.gz out/en.gz out/el.gz out/meta.json $(ls out/moves.gz 2> /dev/null) --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "All Greek pages and the best known English ones, from Wikimedia's search files of $(date -u +%F). Texts: Wikipedia, CC BY-SA 4.0."
+          gh release create "base-$NAME" out/index.tar out/rows.gz out/en.gz out/el.gz out/meta.json $(ls out/moves.gz out/sites.gz 2> /dev/null) --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "All Greek pages and the best known English ones, from Wikimedia's search files of $(date -u +%F). Texts: Wikipedia, CC BY-SA 4.0."
           gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"
           # The pages that are no longer among the best known ones are in no index until all others are made again.
           gh workflow run rest.yml --repo "$GITHUB_REPOSITORY"

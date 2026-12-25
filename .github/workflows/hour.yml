@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: "11,31,51 * * * *"
   workflow_dispatch:
+    inputs:
+      week:
+        description: Put the changes into a new large index now, and not only when the last one is a week old
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ["web/**", "src/**", ".github/workflows/hour.yml"]
@@ -45,6 +50,7 @@ jobs:
       - id: due
         env:
           EVENT: ${{ github.event_name }}
+          WEEK: ${{ inputs.week }}
         run: node src/due.mjs | tee -a "$GITHUB_OUTPUT"
       - name: Fetch the large index
         if: steps.due.outputs.go == 'true'
@@ -54,12 +60,11 @@ jobs:
         if: steps.due.outputs.week == 'true'
         run: |
           gh release download "${{ steps.due.outputs.base }}" --repo "$GITHUB_REPOSITORY" --dir big --pattern en.gz --pattern el.gz --pattern moves.gz; NAME=$(date -u +%Y%m%d%H%M); mkdir -p new
-          node --max-old-space-size=9000 src/compact.mjs big/en.gz big/el.gz state.gz new "$NAME"; NAME=$NAME node --max-old-space-size=13000 src/base.mjs new/b new/en.gz new/el.gz $(ls big/moves.gz 2> /dev/null); node --max-old-space-size=3000 src/check.mjs "new/b/$NAME" 8 0.97 | tee new/check
+          node --max-old-space-size=9000 src/compact.mjs big/en.gz big/el.gz state.gz new "$NAME"; src/sites.sh new/sites.gz; NAME=$NAME node --max-old-space-size=13000 src/base.mjs new/b new/en.gz new/el.gz "$(ls big/moves.gz 2> /dev/null)" "$(ls new/sites.gz 2> /dev/null)"; node --max-old-space-size=3000 src/check.mjs "new/b/$NAME" 8 0.97 | tee new/check
           mv new/b/rows.gz new/rows.gz; if test -s big/moves.gz; then mv big/moves.gz new/; fi; tar -cf new/index.tar -C new/b "$NAME"; node -e 'const f=require("fs"),m=JSON.parse(f.readFileSync("big/meta.json"));f.writeFileSync("new/meta.json",JSON.stringify({...m,name:process.argv[1]}))' "$NAME"
-          gh release create "base-$NAME" new/index.tar new/rows.gz new/en.gz new/el.gz new/meta.json $(ls new/moves.gz 2> /dev/null) --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "The index before it, with everything that changed in Wikipedia since. Texts: Wikipedia, CC BY-SA 4.0."
+          gh release create "base-$NAME" new/index.tar new/rows.gz new/en.gz new/el.gz new/meta.json $(ls new/moves.gz new/sites.gz 2> /dev/null) --repo "$GITHUB_REPOSITORY" --title "Index $NAME" --notes "The index before it, with everything that changed in Wikipedia since. Texts: Wikipedia, CC BY-SA 4.0."
           mv new/state.gz state.gz; rm -rf big && mv new big; rm -rf big/b
-          # The two newest stay. A line in the log also shows GitHub that the repository is alive: it stops the schedule of one that nobody touches for sixty days.
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.tag_name|startswith("base-"))]|sort_by(.tag_name)|reverse|.[2:][]|.tag_name' | xargs -r -I{} gh release delete {} --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          # Older releases stay until the owner says that they may go. A line in the log also shows GitHub that the repository is alive: it stops the schedule of one that nobody touches for sixty days.
           echo "$(date -u +%F) index $NAME, titles that bring their own page first: $(head -1 big/check)" >> log.txt; git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Index $NAME" log.txt && git push -q
       - name: Read what changed and make the small index
         if: steps.due.outputs.go == 'true'

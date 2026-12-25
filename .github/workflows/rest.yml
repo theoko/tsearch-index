@@ -62,7 +62,7 @@ jobs:
           newest() { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[]|select(.draft|not)|.tag_name|select(startswith(\"$1-\"))]|sort|last // empty"; }
           BASE=$(newest base); mkdir -p big; gh release download "$BASE" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar --pattern rows.gz; tar -xf big/index.tar -C big "${BASE#base-}/head.json"
           REST=$(newest rest); test -z "$REST" || gh release download "$REST" --repo "$GITHUB_REPOSITORY" --dir big --pattern rest.json
-          node --max-old-space-size=4000 src/rest.mjs plan "big/${BASE#base-}" big/rows.gz plan big/rest.json; ls -la plan
+          node --max-old-space-size=4000 src/rest.mjs plan "big/${BASE#base-}" big/rows.gz plan big/rest.json; src/sites.sh plan/sites.gz; ls -la plan
       - uses: actions/upload-artifact@v4
         with: { name: plan, path: plan, retention-days: 5 }
   read:
@@ -177,5 +177,5 @@ jobs:
       - name: Keep it
         if: env.PUBLISH == 'true'
         run: |
-          gh release create "rest-$NAME" rest.json --repo "$GITHUB_REPOSITORY" --latest=false --title "All other pages $NAME" --notes "Where the index of the English pages stands that the large index does not have, from Wikimedia's search files of $READ. Texts: Wikipedia, CC BY-SA 4.0."
+          gh release create "rest-$NAME" rest.json $(ls plan/sites.gz 2> /dev/null) --repo "$GITHUB_REPOSITORY" --latest=false --title "All other pages $NAME" --notes "Where the index of the English pages stands that the large index does not have, from Wikimedia's search files of $READ. Texts: Wikipedia, CC BY-SA 4.0."
           gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"

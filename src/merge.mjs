@@ -48,6 +48,6 @@ export async function merge(dirs, out, { part = null, tables, extra = {}, say = 
   sizes.post = post.end(); [head.top, sizes.dict] = dict.done(); mark('lists and dictionary');
   // Where the pages stand among all, when the indexes say it: in as many steps as a head can carry.
   if (l.every(s => s.head.stand)) { const every = Math.ceil(n / 500), at = []; for (let i = 0; i < n; i += every) { const s = l.findLast(s => s.from <= i), { stand, of } = s.head, j = (i - s.from) / stand.every, a = stand.at[Math.floor(j)], b = stand.at[Math.floor(j) + 1] ?? (l[l.indexOf(s) + 1]?.head.stand.at[0] ?? of); at.push(Math.round(a + (b - a) * (j % 1))); } Object.assign(head, { stand: { every, at }, of: h.of }); }
-  Object.assign(head, { names, avg: +(sum(x => x.avg * x.pages) / n).toFixed(2), words, entries, links: sum(x => x.links), sizes, longest }); fs.writeFileSync(path.join(out, 'head.json'), JSON.stringify(head)); return head;
+  Object.assign(head, { names, avg: +(sum(x => x.avg * x.pages) / n).toFixed(2), words, entries, links: sum(x => x.links), sizes, longest, websites: sum(x => x.websites || 0) }); fs.writeFileSync(path.join(out, 'head.json'), JSON.stringify(head)); return head;
 }
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) { const [out, dirs] = process.argv.slice(2), head = await merge(dirs.split(','), out, { say: console.log }); console.log(JSON.stringify({ ...head, stand: undefined })); }

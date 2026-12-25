@@ -92,7 +92,7 @@ export async function changed(state, base, text, near) {
     const at = typeof k === 'number' ? k : -1, had = at >= 0 ? await text(at) : null, row = at >= 0 ? base.rows[at] : [0, 0, 0]; if (at >= 0) gone.add(at);
     // The side that did not change is put together again from the large index. Its links are not needed: its neighbours are.
     const old = (own, t, b) => (own ? Object.assign([], { [T]: t, [B]: b, [ITEM]: row[2], [KNOWN]: own[1], [TO]: [], [ALSO]: own[2], [ID]: own[3], [TIME]: own[4], [MORE]: own[5], [SAYS]: own[6] }) : null), en = now.en === 0 ? null : now.en || old(row[0], had?.t, had?.b), el = now.el === 0 ? null : now.el || old(row[1], row[0] ? had?.e || had?.t : had?.t, row[0] ? had?.g : had?.b); if (!en && !el) continue;
-    const d = join(en, el); d.pop = Math.max(d.pop, hot.get(k) || 0); out.push({ d, at });
+    const d = join(en, el); if (had?.site) d.site = had.site; d.pop = Math.max(d.pop, hot.get(k) || 0); out.push({ d, at });
   }
   out.sort((a, b) => b.d.pop - a.d.pop || (a.d.t < b.d.t ? -1 : 1)); const place = new Map(); out.forEach(({ at, d }, i) => { if (at >= 0) place.set(at, i); }); const title = new Map(); out.forEach(({ d }, i) => { if (d.wiki & EN) title.set('en:' + d.t, i); if (d.wiki & EL) title.set('el:' + (d.wiki === EL ? d.t : d.e || d.t), i); });
   // A page keeps the neighbours it had, by the number that they have now. A new page gets those of its links that are best known.

@@ -2,10 +2,10 @@
 // Makes the index of all English pages that the large index does not have. Many machines share the work: each reads a part of Wikimedia's weekly files and sorts its pages into shares by how well known they are, each makes the index of one share, and one joins them.
 //   plan    <folder of a large index> <rows.gz> <out> [rest.json of the time before]     what the others have to know: which pages the large index has, and where a share ends
 //   sort    <plan> <out> <name of the file>  < lines of one weekly file                    records into <out>/<share>/<name>.gz, how well known they are into <out>/known/<name>.bin
-//   share   <plan> <known> <folder of records> <out>                                       the index of one share
+//   share   <plan> <known> <folder of records> <out>                                       the index of one share, with the websites of <plan>/sites.gz when it is there
 //   finish  <plan> <known> <out> <address> <indexes, with commas>                          joins them and writes <out>.json, which the hourly run puts into now.json
 import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import readline from 'node:readline'; import { pathToFileURL } from 'node:url';
-import { record, KNOWN, TO } from './record.mjs'; import { join, GREEK_SHARE } from './source.mjs'; import { lines, writer } from './top.mjs'; import { buildIndex, PART } from './build.mjs'; import { merge } from './merge.mjs';
+import { record, KNOWN, TO } from './record.mjs'; import { join, GREEK_SHARE } from './source.mjs'; import { lines, writer } from './top.mjs'; import { buildIndex, PART } from './build.mjs'; import { merge } from './merge.mjs'; import { sites } from './sites.mjs';
 /** How well known the last page of each share is, but for the last share: what makes six of the same size with the files of 20 December 2026. The next time the numbers come from the index before. */
 export const EDGES = [0.0022639, 0.0011505, 0.0006454, 0.00036683, 0.00018985], STEPS = 500, BIG = 64 << 20;
 const json = f => JSON.parse(fs.readFileSync(f)), floats = f => { const b = fs.readFileSync(f); return new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
@@ -33,7 +33,7 @@ export const rank = (all, v) => { let a = 0, b = all.length; while (a < b) { con
 export const steps = (all, n, known) => { const every = Math.ceil(n / STEPS) || 1, at = []; for (let i = 0; i < n; i += every) at.push(rank(all, known(i))); return { every, at }; };
 export async function share(planned, known, records, out, { say = () => {} } = {}) {
   const { mean } = json(path.join(planned, 'plan.json')), { all } = standing(planned, known), files = fs.readdirSync(records).filter(f => f.endsWith('.gz')).sort().map(f => path.join(records, f)); async function* pages() { for await (const l of lines(files)) yield join(JSON.parse(l), null); }
-  const { head, order } = await buildIndex(pages(), out, { say, near: 0, mean, part: BIG }); Object.assign(head, { stand: steps(all, head.pages, i => order.pr[order.old[i]]), of: all.length }); fs.writeFileSync(path.join(out, 'head.json'), JSON.stringify(head)); return head;
+  const { head, order } = await buildIndex(pages(), out, { say, near: 0, mean, part: BIG, sites: fs.existsSync(path.join(planned, 'sites.gz')) ? await sites(path.join(planned, 'sites.gz')) : null }); Object.assign(head, { stand: steps(all, head.pages, i => order.pr[order.old[i]]), of: all.length }); fs.writeFileSync(path.join(out, 'head.json'), JSON.stringify(head)); return head;
 }
 export async function finish(planned, known, out, address, dirs, { read = '', say = () => {}, part = PART } = {}) {
   const { large } = json(path.join(planned, 'plan.json')), S = standing(planned, known), n = S.rest.length, first = steps(S.all, S.large.length, i => S.large[i]), head = await merge(dirs, out, { part, say, extra: { first } }); if (head.of !== S.all.length) throw new Error(`the shares count ${head.of} pages in all and not ${S.all.length}`);
