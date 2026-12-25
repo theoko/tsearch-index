@@ -62,7 +62,9 @@ test('each search says itself whether the rest was in it', async () => {
   assert.equal(second.silent, null); assert.ok(one.silent); assert.ok(one.hits.every(h => h.page < I.last));
 });
 test('after the rest was silent the next search does not wait as long again', async () => {
-  const never = p => { const g = get(p); return p.startsWith('https:') ? () => new Promise(() => {}) : g; }, I = open(now, '', never, { rest: true, patience: 900 }); await I.start(); const time = async q => { const t = performance.now(), r = await I.rank(q); assert.ok(r.silent && r.hits.length); return performance.now() - t; }; const a = await time('common plenty'), b = await time('common seldom'); assert.ok(a > 850 && a < 1300, `${a}`); assert.ok(b > 250 && b < 600, `${b}`);
+  const never = p => { const g = get(p); return p.startsWith('https:') ? () => new Promise(() => {}) : g; }, I = open(now, '', never, { rest: true, patience: 900, again: 300, during: 1000 }); await I.start(); const time = async q => { const t = performance.now(), r = await I.rank(q); assert.ok(r.silent && r.hits.length); return performance.now() - t; }; const a = await time('common plenty'), b = await time('common seldom'); assert.ok(a > 850 && a < 1300, `${a}`); assert.ok(b > 250 && b < 600, `${b}`);
+  // That it was silent in the meantime too does not make the time longer in which it gets less.
+  while (Date.now() - I.lost < 1000) assert.ok(await time('common') < 600); const c = await time('common plenty'); assert.ok(c > 850 && c < 1300, `${c}`);
 });
 test('a search ends when the texts of the rest never come and those of the large index fail', async () => {
   const bad = p => { const g = get(p), far = p.startsWith('https:'); return (...x) => (/^docs/.test(x[0]) && !/^docs-at/.test(x[0]) ? (far ? new Promise(() => {}) : Promise.reject(new Error('b/a/docs answered 404'))) : g(...x)); }, I = open(now, '', bad, { rest: true, patience: 5000 }); await I.start(); const t = performance.now(); await assert.rejects(I.rank('common plenty'), /answered 404/); assert.ok(performance.now() - t < 1000);
