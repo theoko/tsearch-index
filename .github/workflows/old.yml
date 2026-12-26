@@ -1,0 +1,62 @@
+name: Remove old indexes
+
+# Removes indexes from Cloudflare R2 that nobody reads any more, by their names and only when somebody runs this by hand. It cannot be undone, so without "remove" it only says what would go and how large it is.
+on:
+  workflow_dispatch:
+    inputs:
+      names:
+        description: The names of the indexes, with spaces between them, as 202612241736
+        required: true
+      remove:
+        description: Remove them. Without this they are only counted.
+        type: boolean
+        default: false
+      host:
+        description: The address that R2 answers at
+        default: https://index.teddysearch.com
+
+permissions:
+  contents: read
+
+# Never while a new index is put there.
+concurrency:
+  group: rest
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  old:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SITE: https://theoko.github.io/tsearch-index
+      R2: ${{ secrets.R2 }}
+      NAMES: ${{ inputs.names }}
+      HOST: ${{ inputs.host }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: What is there, and what may go
+        run: |
+          curl -sSf "$SITE/now.json?old=$GITHUB_RUN_ID" > now.json; node src/r2.mjs ls r2:b/ > there
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]|select(.draft|not)|.tag_name' > releases
+          for n in $(grep -oE '[0-9]{12}/' there | tr -d /); do echo "$n: $(node src/r2.mjs ls "r2:b/$n/" --recursive --summarize | tail -2 | tr -s ' \n' ' ')"; done | tee before; node src/r2.mjs ls r2: --recursive --summarize | tail -2
+          node src/old.mjs "$NAMES" now.json there releases > go; echo "These may go:"; grep -F -f go before
+      - name: Remove them
+        if: inputs.remove
+        run: |
+          while read -r n; do node src/r2.mjs rm "r2:b/$n/" --recursive --only-show-errors < /dev/null; done < go
+          node src/r2.mjs ls r2:b/ > after; cat after; if grep -F -f go after; then echo "::error::Not all of it is gone"; exit 1; fi
+          for n in $(grep -oE '[0-9]{12}/' after | tr -d /); do echo "$n: $(node src/r2.mjs ls "r2:b/$n/" --recursive --summarize | tail -2 | tr -s ' \n' ' ')"; done | tee left; test "$(cat left)" = "$(grep -vF -f go before)"
+          node src/r2.mjs ls r2: --recursive --summarize | tail -2 | tee -a "$GITHUB_STEP_SUMMARY"
+      # The index that the site reads must still answer.
+      - name: Read what stays
+        run: |
+          P=$(node -p 'JSON.parse(require("fs").readFileSync("now.json")).rest.path'); case "$P" in "$HOST"/b/*) ;; *) echo "::error::The site reads $P"; exit 1;; esac
+          node src/r2.mjs ls "r2:${P#"$HOST"/}" | awk '$3 > 2000 { print $4 }' | shuf -n 20 > parts; test "$(wc -l < parts)" = 20
+          while read -r F; do test "$(curl -sS -r 0-999 -o /dev/null -w '%{http_code}' "$P$F")" = 206; done < parts; echo "20 of 20 parts were read"
