@@ -13,8 +13,8 @@ const OURS = new Set(['1860', '36510', '9129', '20923490']), number = s => (s?.i
 /** An address as it is kept, or '' for what no browser should be sent to. */
 export function tidy(s) { let u; try { u = new URL(s.replace(/^<|>$/g, '')); } catch { return ''; } if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port || !/\.[a-z][a-z0-9-]+$/.test(u.hostname) || u.href.length > 200) return ''; return u.href.replace(/^(https?:\/\/[^/]+)\/$/, '$1'); }
 const steps = a => a.split('/').length - 3;
-/** Of two addresses of one thing the one to show: in a language of this search, the front page before a page inside, the safe one of two that are the same, the shorter: google.com and not about.google. l: [address, language or ''] */
-export const better = ([a, x], [b, y]) => { const own = l => (!l || OURS.has(l) ? 0 : 1), bare = s => s.replace(/^https?:\/\/(?:www\.)?/, ''); return own(x) - own(y) || steps(a) - steps(b) || bare(a).length - bare(b).length || (bare(a) === bare(b) ? b.length - a.length : 0) || (a < b ? -1 : 1); };
+/** Of two addresses of one thing the one to show: in a language of this search, the front page before a page inside, the safe one of two that are the same, one for every country before that of a single one, the shorter: google.com and not google.ca or about.google. l: [address, language or ''] */
+export const better = ([a, x], [b, y]) => { const own = l => (!l || OURS.has(l) ? 0 : 1), land = s => +/^https?:\/\/[^/]*\.[a-z]{2}(?:\/|$)/.test(s), bare = s => s.replace(/^https?:\/\/(?:www\.)?/, ''); return own(x) - own(y) || steps(a) - steps(b) || land(a) - land(b) || bare(a).length - bare(b).length || (bare(a) === bare(b) ? b.length - a.length : 0) || (a < b ? -1 : 1); };
 /** What a front page is called: { name: "nbg.gr", word: "nbg" }. Null for a page inside a website, which has the name of the website and not of its subject. */
 const FRONT = /^(?:\/(?:index\.\w+|home|[a-z]{2}(?:[-_][a-z]{2})?)?\/?)?$/i;
 export function called(address) {
