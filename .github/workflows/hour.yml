@@ -49,7 +49,7 @@ jobs:
       - name: Fetch the large index
         if: steps.due.outputs.go == 'true'
         run: |
-          mkdir -p big out/b; gh release download "${{ steps.due.outputs.base }}" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar --pattern rows.gz --pattern meta.json; cat big/meta.json
+          mkdir -p big out/b; gh release download "${{ steps.due.outputs.base }}" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar --pattern rows.gz --pattern meta.json --pattern sites.gz; cat big/meta.json
       - name: Once a week, put the changes into a new large index
         if: steps.due.outputs.week == 'true'
         run: |
@@ -66,6 +66,7 @@ jobs:
           # All other pages stand in an index on another host. It publishes itself as a release that says where.
           REST=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.draft|not)|.tag_name|select(startswith("rest-"))]|sort|last // empty'); test -z "$REST" || gh release download "$REST" --repo "$GITHUB_REPOSITORY" --pattern rest.json; export REST=rest.json
           tar -xf big/index.tar -C out/b; NAME=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).name'); export SINCE=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).since')
+          export SITES=$(ls big/sites.gz 2> /dev/null || true)
           node --max-old-space-size=12000 src/hour.mjs "out/b/$NAME" big/rows.gz state.gz out; cp web/index.html out/; du -sh out; head -c 1500 out/now.json
       - name: Keep what was published before for a while
         id: keep
