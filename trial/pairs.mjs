@@ -10,3 +10,4 @@ const share = x => +(x / n.asked).toFixed(3); console.log(JSON.stringify({ pairs
 for (const [t, k, x] of rows.slice(0, +show)) console.log(`${k < 0 ? '-' : k + 1} | ${t} | ${x ? `${x.t} | said ${x.said.toFixed(2)} title ${x.title.toFixed(2)} about ${x.about.toFixed(2)} score ${x.score.toFixed(2)} votes ${x.votes}` : 'nothing'}`);
 // How sure one can be of the first one by how much it has of the question: the share of right ones among all with at least so much.
 for (const at of [0.5, 0.6, 0.7, 0.8, 0.9, 1]) { const l = rows.filter(([, , x]) => x && x.title >= at); console.log(`title >= ${at}: ${l.length} of ${n.asked}, right ${(l.filter(r => r[1] === 0).length / (l.length || 1)).toFixed(2)}`); }
+{ const l = rows.filter(([, , x]) => x?.same); console.log(`shown: ${l.length} of ${n.asked}, right ${(l.filter(r => r[1] === 0).length / (l.length || 1)).toFixed(2)}`); }

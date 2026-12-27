@@ -1,6 +1,6 @@
 // Pages that are not Wikipedia's, in an index of their own.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib';
-import { share, finish, edges } from '../src/shelf.mjs'; import { fromDisk, shelves } from '../src/hour.mjs'; import { shelf } from '../web/index.js';
+import { share, finish, edges } from '../src/shelf.mjs'; import { fromDisk, shelves } from '../src/hour.mjs'; import { shelf, asking } from '../web/index.js';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-')), f = n => path.join(dir, n); test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const THINGS = 'eggs rice bread soup beans pasta cheese onions carrots apples'.split(' '), HOW = 'boil freeze peel store slice reheat'.split(' ');
 const all = THINGS.flatMap((t, i) => HOW.map((h, j) => ({ t: `How do I ${h} ${t} safely?`, b: `The best way to ${h} ${t} is slowly, with care, and never in a hurry number ${i * 10 + j}.`, url: `https://food.example/q/${i * 10 + j}`, time: 1.7e9 + i, votes: j * 3, pop: 1000 - i * 10 - j, more: `My ${t} never turn out well.`, says: 'kitchen' }))), twice = { ...all[0], url: 'https://other.example/q/7', pop: 5, votes: 1 };
@@ -13,6 +13,11 @@ test('shares that are joined answer like one', async () => { const a = S(one), b
 test('a page comes with its address, its votes, and how much of the question it has', async () => {
   const [x] = await S(one).search('slice bread zebra'); assert.equal(x.url, 'https://food.example/q/24'); assert.equal(x.votes, 12); assert.equal(x.time, 1.7e9 + 2); assert.equal(x.wiki, 1); assert.equal(x.site, ''); assert.ok(x.said > 0.3 && x.said < 0.8, String(x.said)); assert.equal(x.has, 2); assert.equal(x.of, 3);
   const [y] = await S(one).search('slice bread'); assert.equal(y.said, 1); assert.equal(y.title, 1); assert.ok(y.about > 0.5); assert.deepEqual(await S(one).search('zebra'), []);
+});
+test('what is asked in the same way may be about a little more, what is asked in another way may not', async () => {
+  for (const [q, k] of [['How do I sharpen a knife?', 'how'], ['What is the best way to remove rust', 'how'], ['What’s a roux', 'what'], ['Best way to remove rust', 'how'], ['how much water for rice', 'how much'], ['Can I freeze rice?', 'whether'], ['Freezing cooked rice?', ''], ['who is it', 'who'], ['Whose knife', 'who'], ['Showing a list', '']]) assert.equal(asking(q), k, q);
+  fs.mkdirSync(f('w')); fs.writeFileSync(f('w/a.gz'), zlib.gzipSync([['How to unclog a grease clogged kitchen drain', 1], ['Does boiling water unclog a drain in the kitchen of an old house?', 2]].map(([t, k]) => JSON.stringify({ t, b: 'With patience, and with hot water.', url: 'https://food.example/w/' + k, pop: 9 - k, votes: 5 })).join('\n') + '\n')); await share(f('w'), f('ways')); const s = S(await finish(f('ways'), 'b/ways/', [f('ways')], about));
+  const l = await s.search('how to unclog a drain'); assert.deepEqual(l.map(x => [x.url.slice(-1), x.same]), [['1', true], ['2', false]]); assert.deepEqual((await s.search('unclog drain')).map(x => x.same), [false, false]); assert.equal((await s.search('unclog a grease clogged kitchen drain'))[0].same, true);
 });
 test('another name of a page counts like its title, and its own lines come with it', async () => {
   fs.mkdirSync(f('gr')); const l = [{ t: 'Έκδοση Ελληνικού Διαβατηρίου', also: ['Ανανέωση Διαβατηρίου', 'Αντικατάσταση'], b: 'Για όποιον ταξιδεύει έξω από την Ευρώπη.', g: 'Κόστος: 80 €\nΧρόνος: 5 ημέρες', url: 'https://state.example/1', el: 1, pop: 1 }, { t: 'Ανανέωση άδειας οδήγησης', b: 'Για οδηγούς.', url: 'https://state.example/2', el: 1, pop: 2 }]; fs.writeFileSync(f('gr/a.gz'), zlib.gzipSync(l.map(x => JSON.stringify(x)).join('\n') + '\n'));

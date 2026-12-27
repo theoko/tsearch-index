@@ -3,4 +3,6 @@
 import fs from 'node:fs'; import path from 'node:path'; import { fromDisk } from '../src/hour.mjs'; import { Shelf } from '../web/index.js';
 const [json, dir, file = 'test/asked.json', from = 0, many = 200] = process.argv.slice(2), s = JSON.parse(fs.readFileSync(json)), at = fs.existsSync(path.join(dir, 'head.json')) ? dir : path.join(dir, fs.readdirSync(dir).find(f => /^(questions|public)-\d/.test(f))), S = new Shelf(s, '', () => fromDisk(at)); await S.start();
 const all = JSON.parse(fs.readFileSync(file)), l = (all.asked || all).map(x => x.q || x).slice(+from, +from + +many), rows = []; for (const q of l) { const [x] = await S.search(q); rows.push([q, x]); }
-const f = v => v.toFixed(2); rows.sort((a, b) => (b[1]?.title || 0) + (b[1]?.about || 0) - (a[1]?.title || 0) - (a[1]?.about || 0)); for (const [q, x] of rows) console.log(x ? `${f(x.title)} ${f(x.about)} ${f(x.said)} ${f(x.score)} ${x.votes} | ${q} | ${x.t} | ${x.b.slice(0, 90)}` : `nothing | ${q}`);
+const f = v => v.toFixed(2); rows.sort((a, b) => (b[1]?.same || 0) - (a[1]?.same || 0) || (b[1]?.title || 0) + (b[1]?.about || 0) - (a[1]?.title || 0) - (a[1]?.about || 0)); for (const [q, x] of rows) console.log(x ? `${x.same ? 'SAME' : '    '} ${f(x.title)} ${f(x.about)} ${f(x.said)} ${f(x.score)} ${x.votes} | ${q} | ${x.t} | ${x.b.slice(0, 90)}` : `nothing | ${q}`);
+
+console.log(`${rows.filter(r => r[1]?.same).length} of ${rows.length} would be shown`);
