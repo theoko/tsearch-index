@@ -10,9 +10,13 @@ on:
       run:
         description: What to run, after "node src/"
         default: judge.mjs site index all 1
+      shelf:
+        description: The run that made a shelf to try, which then stands in x/ with shelf.json beside it
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
@@ -32,11 +36,14 @@ jobs:
         with:
           node-version: 22
       - name: Fetch the index and the site
-        if: ${{ !startsWith(inputs.run, '../trial/crawl') }}
+        if: ${{ inputs.shelf == '' && !startsWith(inputs.run, '../trial/crawl') }}
         run: |
           git clone -q --depth 1 -b "$SITE" https://github.com/theoko/theoko.github.io site
           TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); echo "$TAG"; echo "TAG=$TAG" >> "$GITHUB_ENV"
           mkdir big; gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar; tar -xf big/index.tar -C big; mv "big/${TAG#base-}" index; ls index | wc -l; du -sh index
+      - uses: actions/download-artifact@v5
+        if: inputs.shelf != ''
+        with: { pattern: 'shelf*', merge-multiple: true, run-id: "${{ inputs.shelf }}", github-token: "${{ github.token }}" }
       - name: Judge
         run: |
           case "$RUN" in shots*|live*) npm install --no-save --silent playwright-core;; esac
