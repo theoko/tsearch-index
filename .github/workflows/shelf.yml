@@ -1,0 +1,125 @@
+name: Questions with answers
+
+# Makes the shelf of questions that people answered on the sites of Stack Exchange, without Stack Overflow, out of the dump that stands at the Internet Archive, and puts it into Cloudflare R2. The hourly run publishes it: it takes the newest release whose name begins with "shelf-questions-".
+# Run by hand when there is a new dump, a few times a year.
+on:
+  workflow_dispatch:
+    inputs:
+      item:
+        description: The name of the dump at the Internet Archive
+        default: stackexchange_20251231
+      most:
+        description: How many questions at most, the most read ones
+        default: '3000000'
+      room:
+        description: How many bytes it may take
+        default: '2000000000'
+      publish:
+        description: Put it into R2 and publish it. Without this it is only made and measured.
+        type: boolean
+        default: false
+      from:
+        description: Take the questions that this run read
+        default: ''
+      host:
+        description: The address that R2 answers at
+        default: https://index.teddysearch.com
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shelf
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUN: ${{ inputs.from || github.run_id }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  read:
+    if: inputs.from == ''
+    name: Read ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get install -y -qq 7zip > /dev/null; df -h / | tail -1; python3 crawl/stack.py "${{ inputs.item }}" "${{ matrix.part }}/8" records | tee -a "$GITHUB_STEP_SUMMARY"; du -sh records
+      - uses: actions/upload-artifact@v4
+        with: { name: "records-${{ matrix.part }}", path: records, retention-days: 14, compression-level: 0 }
+  share:
+    name: Share ${{ matrix.share }}
+    needs: read
+    if: ${{ !cancelled() && (needs.read.result == 'success' || inputs.from != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        share: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with: { pattern: records-*, path: records, merge-multiple: true, run-id: "${{ env.RUN }}", github-token: "${{ github.token }}" }
+      - run: du -sh records; node --max-old-space-size=13000 src/shelf.mjs share records "out/${{ matrix.share }}" "${{ matrix.share }}/4" "${{ inputs.most }}" | tee -a "$GITHUB_STEP_SUMMARY"; du -sh out
+      - uses: actions/upload-artifact@v4
+        with: { name: "share-${{ matrix.share }}", path: out, retention-days: 5, compression-level: 0 }
+  finish:
+    needs: share
+    if: ${{ !cancelled() && needs.share.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: write
+    env:
+      HOST: ${{ inputs.host }}
+      ITEM: ${{ inputs.item }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with: { pattern: share-*, path: shares, merge-multiple: true }
+      - uses: actions/download-artifact@v5
+        with: { pattern: records-*, path: records, merge-multiple: true, run-id: "${{ env.RUN }}", github-token: "${{ github.token }}" }
+      - name: Join the shares
+        run: |
+          DIR=questions-$(date -u +%Y%m%d%H%M); echo "DIR=$DIR" >> "$GITHUB_ENV"; mkdir -p x
+          NAME=questions READ="${ITEM##*_}" SPEAKS=en FROM="Stack Exchange" node --max-old-space-size=12000 src/shelf.mjs finish "x/$DIR" "$HOST/s/$DIR/" shares/0,shares/1,shares/2,shares/3 | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf shares; mv "x/$DIR.json" shelf.json; ls "x/$DIR" | wc -l; ls -la shelf.json; NEW=$(cat "x/$DIR"/* | wc -c); echo "$NEW bytes" | tee -a "$GITHUB_STEP_SUMMARY"; echo "NEW=$NEW" >> "$GITHUB_ENV"
+      - name: Ask what people asked twice
+        run: node --max-old-space-size=9000 trial/pairs.mjs shelf.json "x/$DIR" records 3000 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: shelf, path: "x", retention-days: 5, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: shelf-json, path: "shelf.json", retention-days: 5 }
+      # 10 GB cost nothing. When there is no room this stops, and what is read now stays.
+      - name: Put it into R2
+        if: inputs.publish
+        env:
+          R2: ${{ secrets.R2 }}
+        run: |
+          test "$NEW" -le "${{ inputs.room }}" || { echo "::error::$NEW bytes are more than the ${{ inputs.room }} that it may take"; exit 1; }
+          HAVE=$(node src/r2.mjs ls r2: --recursive --summarize | grep -oE 'Total Size: [0-9]+' | grep -oE '[0-9]+'); echo "$HAVE bytes are there, $NEW come"
+          test "$((HAVE + NEW))" -le 9900000000 || { echo "::error::No room for it in the 10 GB of R2 that cost nothing"; exit 1; }
+          aws configure set default.s3.max_concurrent_requests 64
+          time node src/r2.mjs cp "x/$DIR" "r2:s/$DIR" --recursive --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
+          node src/r2.mjs ls "r2:s/$DIR/" --summarize | tail -2 | tr -s ' \n' ' ' | tee there; echo; test "$(cat there | grep -oE '[0-9]+' | tr '\n' ' ')" = "$(ls "x/$DIR" | wc -l) $NEW "
+      - name: Read it as a browser does
+        if: inputs.publish
+        run: |
+          for f in $(ls "x/$DIR" | shuf -n 20); do S=$(stat -c %s "x/$DIR/$f"); A=$((S / 3)); B=$((A + 999 < S ? A + 999 : S - 1)); C=$(curl -sS -r "$A-$B" -H 'Origin: https://theoko.github.io' -D head -o got -w '%{http_code}' "$HOST/s/$DIR/$f"); test "$C" = 206; grep -qi '^access-control-allow-origin:' head; cmp -n "$((B - A + 1))" -i "$A:0" "x/$DIR/$f" got; done; echo "20 parts are what they should be"
+      - name: Keep it
+        if: inputs.publish
+        run: |
+          gh release create "shelf-$DIR" shelf.json --repo "$GITHUB_REPOSITORY" --latest=false --title "Questions with answers ${DIR#questions-}" --notes "Where the index of the questions and answers stands, from the dump $ITEM of Stack Exchange at the Internet Archive. Texts: the people who asked and answered there, CC BY-SA 4.0 and older versions of it."
+          gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"

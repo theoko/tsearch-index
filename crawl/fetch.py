@@ -8,6 +8,10 @@ from table import AGENT, HOST
 RATE = 8
 
 
+class Shut(Exception):
+    """The host said no, which is no reason to ask it from elsewhere."""
+
+
 class Pace:
     """So many questions in a second at most, and fewer for a while after the host said that they are too many."""
 
@@ -50,7 +54,7 @@ class Reader:
                     self.bytes += size
                     return gzip.decompress(r.data)
                 if r.status == 403:
-                    raise SystemExit('the host does not let this machine in any more')
+                    raise Shut('the host does not let this machine in: nothing more is asked today')
                 if r.status in (429, 500, 502, 503, 504):
                     self.pace.slower()
                 elif r.status in (404, 416):

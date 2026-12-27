@@ -1,6 +1,6 @@
 // The way into the index: the large one that is made every week, a small one with what changed since, made every hour, and one with the rest of the pages, which are less known and stand on another host. To a visitor they are one.
 // now.json says which two belong together. Every index is published with the copy of these files that made it.
-import { Far, Files, overHttp, EN, EL } from './far.js'; import { In } from './bytes.js'; import { Tiles } from './tiles.js'; import { words } from './terms.js';
+import { Far, Files, overHttp, EN, EL } from './far.js'; import { In } from './bytes.js'; import { Tiles } from './tiles.js'; import { words, terms } from './terms.js';
 export { EN, EL };
 /** Where the page stands among all that is number r of the large index. `first` has the places of some of its pages. */
 export const among = ({ every, at }, r) => { const k = Math.floor(r / every), a = at[Math.min(k, at.length - 1)], b = at[k + 1] ?? a; return Math.round(a + (b - a) * (r / every - k)); };
@@ -60,4 +60,18 @@ export class Index {
   async newest(i) { await this.ready; if (i >= this.n || !this.gone?.has(i)) return i; const k = await this.stands(this.m + [...this.gone].indexOf(i)); return k === null ? null : k + this.n; }
   get cost() { const f = [this.large, this.small, this.rest].filter(Boolean).map(x => x.files); return { bytes: f.reduce((s, x) => s + x.bytes, 0), requests: f.reduce((s, x) => s + x.requests, 0) }; }
 }
+/** An index of pages that are not Wikipedia's, as questions with answers are. It is searched by itself and weighs words by its own pages. now.json says in `shelves` which there are, and in which languages. */
+export class Shelf {
+  constructor({ path, head, ...about }, root, get = p => overHttp(/^https:/.test(p) ? p : root + p)) { Object.assign(this, { about, pages: head.pages, far: new Far(head, get(path)) }); }
+  start() { return this.far.start(); }
+  /** The best pages, as [{ …page, score, said, title, about }]. `said`: how much of the question the page has, 0 to 1, where a rare word is more of it than a common one. `title`: how much of it stands in the title. `about`: how much of the title is about the question. */
+  async search(query, { limit = 3, take = 16 } = {}) {
+    const { q, found, hits } = await this.far.rank(query, { limit: take }), d = await this.far.pages(hits.map(h => h.page)), idf = new Map(found.map(({ w, df }) => [w, Math.log(1 + (this.pages - (df || 0.5) + 0.5) / ((df || 0.5) + 0.5))])), all = [...idf.values()].reduce((s, x) => s + x, 0) || 1, sum = l => l.reduce((s, w) => s + idf.get(w), 0) / all;
+    return hits.map((h, n) => { const x = d[n], t = new Set(terms(x.t)), b = new Set(terms(`${x.t} ${x.b}`)), own = q.filter(w => t.has(w)); return { ...x, score: h.score, has: h.has, of: q.length, said: sum(q.filter(w => b.has(w))), title: sum(own), about: own.length / (t.size || 1) }; }).map(x => ({ ...x, score: x.score + CLOSE.title * x.title + CLOSE.about * x.about })).sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+}
+/** What a title that asks the same counts for, beside the words. */
+export const CLOSE = { title: 0.5, about: 0.5 };
+/** The shelf of that name, or null when there is none. */
+export const shelf = (now, name, root, get) => { const s = now.shelves?.find(x => x.name === name); return s ? new Shelf(s, root, get) : null; };
 export const open = (now, root, get, o) => new Index(now, root, get, o);

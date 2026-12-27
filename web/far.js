@@ -6,8 +6,10 @@ export const FORMAT = 2, TOP = 15, LIST = 24 << 10, CHUNKS = 8, DEEP = 1024 << 1
 export const TITLE = 0, GREEK = 1, OTHER = 2, BARE = 3;
 /** Which wiki a page comes from. The same number says with SITE that the address of a website stands behind the texts. */
 export const EN = 1, EL = 2, SITE = 4;
+/** With PAGE it says that the page is not Wikipedia's: its own address stands behind, and how many votes it has. Its language is that of the wiki in the same number. */
+export const PAGE = 8;
 /** A page as it stands in the file, for the builder too. */
-export const page = r => { const w = r.num(); return { wiki: w & 3, time: r.num(), t: r.text(), e: r.text(), b: r.text(), g: r.text(), site: w & SITE ? r.text() : '' }; };
+export const page = r => { const w = r.num(); return { wiki: w & 3, time: r.num(), t: r.text(), e: r.text(), b: r.text(), g: r.text(), site: w & SITE ? r.text() : '', url: w & PAGE ? r.text() : '', votes: w & PAGE ? r.num() : 0 }; };
 
 /** Reads bytes [from, to) of a file that is stored in parts of the same size, and counts what it cost. */
 export class Files {
