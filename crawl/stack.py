@@ -31,15 +31,28 @@ def files(item):
 OUT = {'stackoverflow.com', 'ru.stackoverflow.com', 'es.stackoverflow.com', 'pt.stackoverflow.com', 'ja.stackoverflow.com', 'rus.stackexchange.com'}
 
 
-def part(all, k, n):
-    """The sites that machine k of n reads, so that all have about as much to do."""
+def part(all, k, n, have=()):
+    """The sites that machine k of n reads, so that all have about as much to do. `have`: what an earlier run has read already."""
     bins = [[0, i, []] for i in range(n)]
     for name, (_, size) in sorted(all.items(), key=lambda x: (-x[1][1], x[0])):
-        if name not in OUT:
+        if name not in OUT and name not in have:
             b = min(bins)
             b[0] += size
             b[2].append(name)
     return bins[k][2]
+
+
+def fetch(url, size, to):
+    """A whole file. One that comes slower than 300 KB a second for a minute is asked for again from where it stopped, because the archive has more than one machine for it."""
+    for k in range(40):
+        have = os.path.getsize(to) if os.path.exists(to) else 0
+        if have >= size:
+            break
+        subprocess.run(['curl', '-sSfL', '-C', str(have), '--connect-timeout', '30', '--speed-time', '60', '--speed-limit', '300000' if k < 20 else '20000', '-A', AGENT, '-o', to, url])
+        if os.path.exists(to) and os.path.getsize(to) == size:
+            return k
+        time.sleep(min(60, 5 * (k + 1)))
+    raise SystemExit(f'{url} did not come whole: {os.path.getsize(to) if os.path.exists(to) else 0} of {size}')
 
 
 def plain(s, n=560):
@@ -109,9 +122,12 @@ if __name__ == '__main__':
         sys.exit()
     os.makedirs(rest[0], exist_ok=True)
     m = re.fullmatch(r'(\d+)/(\d+)', what)
-    for name in part(all, int(m[1]), int(m[2])) if m else what.split(','):
+    have = {f[:-3] for f in os.listdir(os.environ['HAVE']) if f.endswith('.gz') and not f.endswith('.pairs.gz')} if os.path.isdir(os.environ.get('HAVE', '')) else ()
+    todo = part(all, int(m[1]), int(m[2]), have) if m else what.split(',')
+    print(len(have), 'sites are read already, these come now:', ' '.join(todo), flush=True)
+    for name in todo:
         T, (file, size) = time.time(), all[name]
-        subprocess.run(['curl', '-sSfL', '--retry', '5', '--retry-delay', '20', '-A', AGENT, '-o', 'dump.7z', f'{BASE}/download/{item}/{file}'], check=True)
+        again = fetch(f'{BASE}/download/{item}/{file}', size, 'dump.7z')
         got = time.time() - T
         l, pairs, n = site('dump.7z', name)
         os.remove('dump.7z')
@@ -119,7 +135,7 @@ if __name__ == '__main__':
             with gzip.open(f'{rest[0]}/{name}.{end}', 'wt', 6) as f:
                 for x in what:
                     f.write(json.dumps(x, ensure_ascii=False) + '\n')
-        print(json.dumps({'site': name, 'MB': size // 1000000, **n, 'download s': round(got), 's': round(time.time() - T), 'gz MB': round(os.path.getsize(f'{rest[0]}/{name}.gz') / 1e6, 1)}), flush=True)
+        print(json.dumps({'site': name, 'MB': size // 1000000, **n, 'download s': round(got), 'again': again, 's': round(time.time() - T), 'gz MB': round(os.path.getsize(f'{rest[0]}/{name}.gz') / 1e6, 1)}), flush=True)
         if len(rest) > 1:
             for x in sorted(l, key=lambda x: -x['pop'])[:6]:
                 print('  ', x['pop'], x['votes'], x['url'], '|', x['t'], '|', x['b'][:260], flush=True)

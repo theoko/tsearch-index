@@ -21,6 +21,10 @@ on:
       from:
         description: Take the questions that this run read
         default: ''
+      read:
+        description: With "from", read also the sites that it did not come to
+        type: boolean
+        default: false
       host:
         description: The address that R2 answers at
         default: https://index.teddysearch.com
@@ -42,22 +46,27 @@ defaults:
 
 jobs:
   read:
-    if: inputs.from == ''
+    if: inputs.from == '' || inputs.read
     name: Read ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 340
     strategy:
       matrix:
         part: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get install -y -qq 7zip > /dev/null; df -h / | tail -1; python3 crawl/stack.py "${{ inputs.item }}" "${{ matrix.part }}/8" records | tee -a "$GITHUB_STEP_SUMMARY"; du -sh records
+      - uses: actions/download-artifact@v5
+        if: inputs.from != ''
+        with: { pattern: records-*, path: have, merge-multiple: true, run-id: "${{ inputs.from }}", github-token: "${{ github.token }}" }
+      - run: sudo apt-get install -y -qq 7zip > /dev/null; df -h / | tail -1; HAVE=have timeout 320m python3 crawl/stack.py "${{ inputs.item }}" "${{ matrix.part }}/8" records | tee -a "$GITHUB_STEP_SUMMARY"; du -sh records
+      # What was read stays, also when the rest did not come: a later run takes it with "from" and reads only the others.
       - uses: actions/upload-artifact@v4
+        if: always()
         with: { name: "records-${{ matrix.part }}", path: records, retention-days: 14, compression-level: 0 }
   share:
     name: Share ${{ matrix.share }}
     needs: read
-    if: ${{ !cancelled() && (needs.read.result == 'success' || inputs.from != '') }}
+    if: ${{ !cancelled() && (needs.read.result == 'success' || (inputs.from != '' && !inputs.read)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -69,6 +78,9 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/download-artifact@v5
         with: { pattern: records-*, path: records, merge-multiple: true, run-id: "${{ env.RUN }}", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v5
+        if: inputs.from != '' && inputs.read
+        with: { pattern: records-*, path: records, merge-multiple: true }
       - run: du -sh records; node --max-old-space-size=13000 src/shelf.mjs share records "out/${{ matrix.share }}" "${{ matrix.share }}/4" "${{ inputs.most }}" | tee -a "$GITHUB_STEP_SUMMARY"; du -sh out
       - uses: actions/upload-artifact@v4
         with: { name: "share-${{ matrix.share }}", path: out, retention-days: 5, compression-level: 0 }
@@ -91,6 +103,9 @@ jobs:
         with: { pattern: share-*, path: shares, merge-multiple: true }
       - uses: actions/download-artifact@v5
         with: { pattern: records-*, path: records, merge-multiple: true, run-id: "${{ env.RUN }}", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v5
+        if: inputs.from != '' && inputs.read
+        with: { pattern: records-*, path: records, merge-multiple: true }
       - name: Join the shares
         run: |
           DIR=questions-$(date -u +%Y%m%d%H%M); echo "DIR=$DIR" >> "$GITHUB_ENV"; mkdir -p x
