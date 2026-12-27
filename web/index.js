@@ -73,7 +73,7 @@ export class Shelf {
   }
 }
 /** What a title that asks the same counts for, beside the words, and what it counts that people found an answer good: so much each time their number doubles. */
-export const CLOSE = { title: 0.5, about: 0.5, votes: 0 };
+export const CLOSE = { title: 0.5, about: 0.5, votes: 0.05 };
 /** In which way something is asked: 'how', 'how much', 'why', 'where', 'whether', or '' when it is no question. "The best way to" asks how. */
 export const asking = s => { const t = s.toLowerCase().replace(/[’']/g, ''); if (/\b(?:best|easiest|proper|right|correct|good|fastest|any|a) way (?:to|of)\b/.test(t)) return 'how'; const [, w = ''] = /\b(how (?:much|many|long|often|far|old|big|hot|fast|early|late)|how|why|whats?|which|whos?|whom|whose|when|wheres?|can|could|is|are|do|does|did|should|will|would|may)\b/.exec(t) || []; return /^(can|could|is|are|do|does|did|should|will|would|may)$/.test(w) ? 'whether' : w.startsWith('who') ? 'who' : /^(what|where)s$/.test(w) ? w.slice(0, -1) : w; };
 /** When a page answers a search. Most of the search has to stand in its name, what is rare in it included. A question that is asked in the same way may be about something more, such as "how to unclog a grease clogged drain". One that is asked in another way is mostly about something else. */
