@@ -43,6 +43,6 @@ GREEK = "fetch_status = 200 and content_languages like 'ell%' and content_mime_d
 
 def pages(db, files, tld, where='true'):
     """Makes the table `pages` with an address, its host and where its record lies."""
-    db.execute(f"""create or replace table pages as select url, url_host_name host, url_host_registered_domain domain, warc_filename file, warc_record_offset at, warc_record_length size, epoch(fetch_time)::bigint time
+    db.execute(f"""create or replace table pages as select url, url_host_name host, url_host_registered_domain domain, warc_filename file, warc_record_offset start, warc_record_length size, epoch(fetch_time)::bigint time
       from read_parquet({files!r}) where url_host_tld = '{tld}' and {GREEK} and ({where})""")
     return db.execute('select count(*), count(distinct host), sum(size) from pages').fetchone()

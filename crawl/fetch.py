@@ -10,6 +10,7 @@ class Pace:
 
     def __init__(self, rate):
         self.rate, self.most, self.next, self.lock, self.slowed = rate, rate, time.monotonic(), threading.Lock(), 0
+        self.last = -9
 
     def wait(self):
         with self.lock:
@@ -20,11 +21,14 @@ class Pace:
 
     def slower(self):
         with self.lock:
-            self.rate, self.slowed, self.next = max(2, self.rate / 2), self.slowed + 1, max(self.next, time.monotonic() + 5)
+            now = time.monotonic()
+            # Many questions are on their way at once. When they all come back with a no, that is one no.
+            if now - self.last > 5:
+                self.last, self.rate, self.slowed, self.next = now, max(2, self.rate / 2), self.slowed + 1, max(self.next, now + 3)
 
     def faster(self):
         with self.lock:
-            self.rate = min(self.most, self.rate + 0.02)
+            self.rate = min(self.most, self.rate + self.most / 3000)
 
 
 class Reader:

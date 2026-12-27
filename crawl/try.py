@@ -3,8 +3,8 @@ import collections, json, random, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import page, table
 from fetch import Reader
-every, shown = int((sys.argv[1:] + ['1000'])[0]), int((sys.argv[2:] + ['', '40'])[1] if len(sys.argv) > 2 else 40)
-where = sys.argv[3] if len(sys.argv) > 3 else 'true'
+every, shown, where = [a or b for a, b in zip(sys.argv[1:4] + [''] * 3, ('1000', '40', 'true'))]
+every, shown = int(every), int(shown)
 
 
 def work(x):
@@ -21,7 +21,7 @@ if __name__ == '__main__':
     crawl = table.newest()
     files = table.parts(db, crawl, 'gr')
     print(crawl, len(files), table.pages(db, files, 'gr', f"({where}) and hash(url_host_name) % {every} = 0"), round(time.time() - T), 's', flush=True)
-    rows = db.execute('select file, at, size, url, host, time from pages order by host, url limit 12000').fetchall()
+    rows = db.execute('select file, start, size, url, host, time from pages order by host, url limit 12000').fetchall()
     R, n, t = Reader(80), collections.Counter(), time.time()
     got = []
     with ProcessPoolExecutor(3) as e:
