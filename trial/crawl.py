@@ -9,7 +9,7 @@ def get(u):
     raise SystemExit('no answer')
 crawls = json.loads(get('https://index.commoncrawl.org/collinfo.json')); print([c['id'] for c in crawls[:6]], crawls[0].get('from'), crawls[0].get('to')); crawl = crawls[n]['id']
 paths = [p for p in gzip.decompress(get(f'{HOST}crawl-data/{crawl}/cc-index-table.paths.gz')).decode().split() if '/subset=warc/' in p]; print(crawl, len(paths), 'parts')
-db = duckdb.connect(); db.execute("install httpfs; load httpfs; set http_retries=8; set http_retry_wait_ms=2000; set threads=4; set custom_user_agent='static-index/1.0'")
+db = duckdb.connect(config={'custom_user_agent': 'static-index/1.0'}); db.execute('install httpfs; load httpfs; set http_retries=8; set http_retry_wait_ms=2000; set threads=4')
 def span(p):
     r = db.execute("select min(stats_min_value), max(stats_max_value), sum(row_group_num_rows) from (select stats_min_value, stats_max_value, row_group_num_rows from parquet_metadata(?) where path_in_schema='url_surtkey')", [HOST + p]).fetchone(); return r
 # The table is sorted by address from its end, as "gr,example)/". A search by halves would need files in order, and they are.
