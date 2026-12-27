@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: 22
       - name: Fetch the index and the site
-        if: ${{ inputs.shelf == '' && !startsWith(inputs.run, '../trial/crawl') }}
+        if: ${{ inputs.shelf == '' && !(startsWith(inputs.run, '../trial/crawl') || startsWith(inputs.run, '../trial/mitos')) }}
         run: |
           git clone -q --depth 1 -b "$SITE" https://github.com/theoko/theoko.github.io site
           TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[].tag_name|select(startswith("base-"))]|sort|last'); echo "$TAG"; echo "TAG=$TAG" >> "$GITHUB_ENV"
