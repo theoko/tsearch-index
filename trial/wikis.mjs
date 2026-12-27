@@ -1,0 +1,15 @@
+// How many pages Wikimedia's other wikis have that could go into the index, and how much room they need. Reads the sizes of all weekly files, and of the named wikis the first part of each.
+// Usage: node trial/wikis.mjs <names of wikis, with commas> [lines to read of each=20000] [show]
+import { spawn } from 'node:child_process'; import readline from 'node:readline'; import { record, T, B, ALSO, KNOWN, MORE, SAYS } from '../src/record.mjs';
+const FILES = 'https://dumps.wikimedia.org/other/cirrus_search_index', AGENT = { headers: { 'user-agent': 'static-index/1.0' } }, get = async u => { const r = await fetch(u, AGENT); if (!r.ok) throw new Error(`${r.status} for ${u}`); return r.text(); };
+const [names = '', many = 20000, shown = 3] = process.argv.slice(2), days = [...(await get(`${FILES}/`)).matchAll(/href="(20\d{6})\//g)].map(m => m[1]).sort(), day = days.at(-2) || days.at(-1); console.log(`days ${days.join(' ')}, read ${day}`);
+const all = [...(await get(`${FILES}/${day}/`)).matchAll(/href="index_name=([^/"]+)\//g)].map(m => m[1]); console.log(`${all.length} indexes`); console.log(all.join(' '));
+const files = async w => [...(await get(`${FILES}/${day}/index_name=${w}/`)).matchAll(/href="([^"]*\.bz2)".*?(\d+|\d[\d.]*[KMG])\s*$/gm)].map(m => ({ url: `${FILES}/${day}/index_name=${w}/${m[1].split('/').at(-1)}`, size: /[KMG]$/.test(m[2]) ? parseFloat(m[2]) * { K: 1e3, M: 1e6, G: 1e9 }[m[2].at(-1)] : +m[2] }));
+for (const w of names.split(',').filter(Boolean)) {
+  try {
+    const l = await files(w), size = l.reduce((s, f) => s + f.size, 0); if (!l.length) { console.log(`${w}: no files`); continue; }
+    const p = spawn('bash', ['-c', `curl -sSf -A static-index/1.0 "${l[0].url}" | bzip2 -dc | head -n ${many}`], { stdio: ['ignore', 'pipe', 'ignore'] }), n = { lines: 0, pages: 0 }, why = {}, seen = []; let raw = 0, text = 0, names = 0, pops = [], stop = Date.now();
+    for await (const line of readline.createInterface({ input: p.stdout })) { let d; try { d = JSON.parse(line); } catch { continue; } if (d.index && !d.title) continue; d = d._source || d.source || d; n.lines++; raw += line.length; const r = record(d); if (typeof r === 'string') { why[r] = (why[r] || 0) + 1; if (why[r] <= 2) seen.push(`   - ${r}: ${d.namespace} ${d.title} | ${(d.opening_text || d.text || '').slice(0, 120)}`); continue; } n.pages++; text += r[B].length; names += r[ALSO].length; pops.push(r[KNOWN]); if (n.pages <= shown) seen.push(`   + ${r[T]} | ${r[B].slice(0, 260)} | ${r[ALSO].slice(0, 60)} | ${r[MORE].slice(0, 80)} | ${r[SAYS].slice(0, 80)} | ${r[KNOWN]}`); }
+    pops.sort((a, b) => b - a); console.log(JSON.stringify({ wiki: w, files: l.length, MB: Math.round(size / 1e6), ...n, why, each: Math.round(text / n.pages), names: Math.round(names / n.pages), known: [0, 0.1, 0.5, 0.9].map(q => pops[Math.floor(q * pops.length)]), first: Math.round(l[0].size / 1e6), s: Math.round((Date.now() - stop) / 1000) })); console.log(seen.join('\n'));
+  } catch (e) { console.log(`${w}: ${e.message}`); }
+}
