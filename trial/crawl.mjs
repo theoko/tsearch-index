@@ -1,3 +1,3 @@
-// Runs trial/crawl.py where Python has DuckDB, which reads the parts that it needs of a table on another host.
+// Runs a program in crawl/ where Python has what it needs. Usage: node trial/crawl.mjs <file in crawl/> …
 import { spawnSync } from 'node:child_process';
-const run = (c, a) => { const r = spawnSync(c, a, { stdio: 'inherit' }); if (r.status) process.exit(r.status || 1); }; run('pip', ['install', '-q', 'duckdb']); run('python3', ['trial/crawl.py', ...process.argv.slice(2)]);
+const run = (c, a) => { const r = spawnSync(c, a, { stdio: 'inherit' }); if (r.status) process.exit(r.status || 1); }; run('pip', ['install', '-q', 'duckdb', 'resiliparse', 'urllib3']); run('python3', ['crawl/' + process.argv[2], ...process.argv.slice(3).map(x => x.replaceAll('+', ' '))]);

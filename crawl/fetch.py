@@ -1,0 +1,67 @@
+"""Reads records out of the files of Common Crawl, a piece of a file for each page. Goes slower when the host asks for it."""
+import gzip, threading, time, zlib
+from concurrent.futures import ThreadPoolExecutor
+import urllib3
+from table import AGENT, HOST
+
+
+class Pace:
+    """So many questions in a second at most, and fewer for a while after the host said that they are too many."""
+
+    def __init__(self, rate):
+        self.rate, self.most, self.next, self.lock, self.slowed = rate, rate, time.monotonic(), threading.Lock(), 0
+
+    def wait(self):
+        with self.lock:
+            now = time.monotonic()
+            at = self.next = max(now, self.next + 1 / self.rate)
+        if at > now:
+            time.sleep(at - now)
+
+    def slower(self):
+        with self.lock:
+            self.rate, self.slowed, self.next = max(2, self.rate / 2), self.slowed + 1, max(self.next, time.monotonic() + 5)
+
+    def faster(self):
+        with self.lock:
+            self.rate = min(self.most, self.rate + 0.02)
+
+
+class Reader:
+    def __init__(self, rate=60, threads=48, host=HOST):
+        self.pace, self.threads, self.host = Pace(rate), threads, host
+        self.pool = urllib3.PoolManager(maxsize=threads, headers={'User-Agent': AGENT}, timeout=urllib3.Timeout(connect=10, read=40), retries=False)
+        self.bytes = self.failed = 0
+
+    def one(self, file, at, size):
+        for k in range(6):
+            self.pace.wait()
+            try:
+                r = self.pool.request('GET', self.host + file, headers={'Range': f'bytes={at}-{at + size - 1}', 'User-Agent': AGENT})
+                if r.status == 206 and len(r.data) == size:
+                    self.pace.faster()
+                    self.bytes += size
+                    return gzip.decompress(r.data)
+                if r.status in (403, 429, 500, 502, 503, 504):
+                    self.pace.slower()
+                elif r.status in (404, 416):
+                    break
+            except (urllib3.exceptions.HTTPError, OSError):
+                pass
+            except (EOFError, zlib.error):
+                break
+            time.sleep(min(60, 2 ** k))
+        self.failed += 1
+        return None
+
+    def all(self, rows):
+        """(row, bytes or None) for each row (file, at, size, …), as they come. No more than a few hundred wait at a time."""
+        with ThreadPoolExecutor(self.threads) as e:
+            wait = []
+            for r in rows:
+                wait.append((r, e.submit(self.one, *r[:3])))
+                if len(wait) >= self.threads * 6:
+                    row, f = wait.pop(0)
+                    yield row, f.result()
+            for row, f in wait:
+                yield row, f.result()
