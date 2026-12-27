@@ -3,8 +3,9 @@ name: Procedures of the Greek state
 # Reads the register of procedures of the Greek state (mitos.gov.gr, CC BY-SA 4.0), makes a shelf of it and puts it into Cloudflare R2. The hourly run publishes it: it takes the newest release whose name begins with "shelf-public-".
 # Each week only what changed is read again. The pages stand in the release, for the next time.
 on:
-  schedule:
-    - cron: "17 2 * * 1"
+  # Paused by the owner on 2026-12-27. Every Monday again with:
+  # schedule:
+  #   - cron: "17 2 * * 1"
   workflow_dispatch:
     inputs:
       publish:
