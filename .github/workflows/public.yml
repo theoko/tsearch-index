@@ -46,3 +46,44 @@ jobs:
           node src/mitos.mjs read pages.gz | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with: { name: pages, path: pages.gz, retention-days: 30, compression-level: 0 }
+  make:
+    needs: read
+    if: ${{ !cancelled() && (needs.read.result == 'success' || inputs.from != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: write
+    env:
+      HOST: ${{ inputs.host || 'https://index.teddysearch.com' }}
+      PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v5
+        with: { name: pages, run-id: "${{ inputs.from || github.run_id }}", github-token: "${{ github.token }}" }
+      - run: |
+          node src/mitos.mjs make pages.gz records | tee -a "$GITHUB_STEP_SUMMARY"; DIR=public-$(date -u +%Y%m%d%H%M); echo "DIR=$DIR" >> "$GITHUB_ENV"; mkdir -p x; node src/shelf.mjs share records "x/$DIR"
+          NAME=public READ=$(date -u +%Y%m%d) SPEAKS=el FROM="mitos.gov.gr" node src/shelf.mjs finish "x/$DIR" "$HOST/s/$DIR/" "x/$DIR" | tee -a "$GITHUB_STEP_SUMMARY"; mv "x/$DIR.json" shelf.json; NEW=$(cat "x/$DIR"/* | wc -c); echo "$NEW bytes" | tee -a "$GITHUB_STEP_SUMMARY"; echo "NEW=$NEW" >> "$GITHUB_ENV"
+      - name: Ask what people ask
+        run: node trial/people.mjs shelf.json "x/$DIR" trial/public.json 0 200 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: shelf, path: x, retention-days: 14, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: shelf-json, path: shelf.json, retention-days: 14 }
+      - name: Put it into R2
+        if: env.PUBLISH == 'true'
+        env:
+          R2: ${{ secrets.R2 }}
+        run: |
+          test "$NEW" -le 50000000; HAVE=$(node src/r2.mjs ls r2: --recursive --summarize | grep -oE 'Total Size: [0-9]+' | grep -oE '[0-9]+'); echo "$HAVE bytes are there, $NEW come"
+          test "$((HAVE + NEW))" -le 9900000000 || { echo "::error::No room for it in the 10 GB of R2 that cost nothing"; exit 1; }
+          node src/r2.mjs cp "x/$DIR" "r2:s/$DIR" --recursive --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
+          node src/r2.mjs ls "r2:s/$DIR/" --summarize | tail -2 | tr -s ' \n' ' ' | tee there; echo; test "$(cat there | grep -oE '[0-9]+' | tr '\n' ' ')" = "$(ls "x/$DIR" | wc -l) $NEW "
+          F=docs-0.gz; test "$(curl -sS -r 0-99 -H 'Origin: https://theoko.github.io' -o got -w '%{http_code}' "$HOST/s/$DIR/$F")" = 206; cmp -n 100 got "x/$DIR/$F"
+      - name: Keep it
+        if: env.PUBLISH == 'true'
+        run: |
+          gh release create "shelf-$DIR" shelf.json pages.gz --repo "$GITHUB_REPOSITORY" --latest=false --title "Procedures of the Greek state ${DIR#public-}" --notes "Where the index of the procedures of the Greek state stands, and the pages that it was made of. Texts: National Register of Administrative Public Services, mitos.gov.gr, CC BY-SA 4.0."
+          gh workflow run hour.yml --repo "$GITHUB_REPOSITORY"

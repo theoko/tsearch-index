@@ -14,6 +14,10 @@ test('a page comes with its address, its votes, and how much of the question it 
   const [x] = await S(one).search('slice bread zebra'); assert.equal(x.url, 'https://food.example/q/24'); assert.equal(x.votes, 12); assert.equal(x.time, 1.7e9 + 2); assert.equal(x.wiki, 1); assert.equal(x.site, ''); assert.ok(x.said > 0.3 && x.said < 0.8, String(x.said)); assert.equal(x.has, 2); assert.equal(x.of, 3);
   const [y] = await S(one).search('slice bread'); assert.equal(y.said, 1); assert.equal(y.title, 1); assert.ok(y.about > 0.5); assert.deepEqual(await S(one).search('zebra'), []);
 });
+test('another name of a page counts like its title, and its own lines come with it', async () => {
+  fs.mkdirSync(f('gr')); const l = [{ t: 'Έκδοση Ελληνικού Διαβατηρίου', also: ['Ανανέωση Διαβατηρίου', 'Αντικατάσταση'], b: 'Για όποιον ταξιδεύει έξω από την Ευρώπη.', g: 'Κόστος: 80 €\nΧρόνος: 5 ημέρες', url: 'https://state.example/1', el: 1, pop: 1 }, { t: 'Ανανέωση άδειας οδήγησης', b: 'Για οδηγούς.', url: 'https://state.example/2', el: 1, pop: 2 }]; fs.writeFileSync(f('gr/a.gz'), zlib.gzipSync(l.map(x => JSON.stringify(x)).join('\n') + '\n'));
+  await share(f('gr'), f('state')); const s = await finish(f('state'), 'b/state/', [f('state')], { ...about, speaks: ['el'] }), [x, y] = await S(s).search('ανανέωση διαβατηρίου'); assert.equal(x.url, 'https://state.example/1'); assert.deepEqual([x.wiki, x.title, x.about], [2, 1, 1]); assert.equal(x.g, 'Κόστος: 80 €\nΧρόνος: 5 ημέρες'); assert.ok(y.title < 1);
+});
 test('the best known pages stay when there is no room for all', async () => { const h = await share(f('r'), f('few'), { most: 20 }); assert.equal(h.pages, 20); const e = await edges(f('r'), 1, 2, 20); assert.equal(e.pages, 10); assert.equal(e.all, 61); const few = await finish(f('few'), 'b/few/', [f('few')], about); assert.equal((await S(few).search('boil apples'))[0]?.title === 1, false); });
 test('there is no shelf that nobody made', () => { assert.equal(shelf({}, 'questions'), null); assert.equal(shelf({ shelves: [one] }, 'public'), null); });
 test('the hourly run names the shelves that the reader can read', () => {

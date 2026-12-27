@@ -64,10 +64,12 @@ export class Index {
 export class Shelf {
   constructor({ path, head, ...about }, root, get = p => overHttp(/^https:/.test(p) ? p : root + p)) { Object.assign(this, { about, pages: head.pages, far: new Far(head, get(path)) }); }
   start() { return this.far.start(); }
-  /** The best pages, as [{ …page, score, said, title, about }]. `said`: how much of the question the page has, 0 to 1, where a rare word is more of it than a common one. `title`: how much of it stands in the title. `about`: how much of the title is about the question. */
+  /** The best pages, as [{ …page, score, said, title, about }]. `said`: how much of the question the page has, 0 to 1, where a rare word is more of it than a common one. `title`: how much of it stands in the title, or in another name of the page. `about`: how much of that name is about the question. */
   async search(query, { limit = 3, take = 16 } = {}) {
     const { q, found, hits } = await this.far.rank(query, { limit: take }), d = await this.far.pages(hits.map(h => h.page)), idf = new Map(found.map(({ w, df }) => [w, Math.log(1 + (this.pages - (df || 0.5) + 0.5) / ((df || 0.5) + 0.5))])), all = [...idf.values()].reduce((s, x) => s + x, 0) || 1, sum = l => l.reduce((s, w) => s + idf.get(w), 0) / all;
-    return hits.map((h, n) => { const x = d[n], t = new Set(terms(x.t)), b = new Set(terms(`${x.t} ${x.b}`)), own = q.filter(w => t.has(w)); return { ...x, score: h.score, has: h.has, of: q.length, said: sum(q.filter(w => b.has(w))), title: sum(own), about: own.length / (t.size || 1) }; }).map(x => ({ ...x, score: x.score + CLOSE.title * x.title + CLOSE.about * x.about })).sort((a, b) => b.score - a.score).slice(0, limit);
+    // A page may have other names. The one that fits the question best counts.
+    const close = name => { const t = new Set(terms(name)), own = q.filter(w => t.has(w)); return { title: sum(own), about: own.length / (t.size || 1) }; }, near = x => CLOSE.title * x.title + CLOSE.about * x.about;
+    return hits.map((h, n) => { const x = d[n], b = new Set(terms(`${x.t} ${x.e} ${x.b} ${x.g}`)), best = [x.t, ...x.e.split(' | ').filter(Boolean)].map(close).sort((a, b) => near(b) - near(a))[0]; return { ...x, score: h.score + near(best), has: h.has, of: q.length, said: sum(q.filter(w => b.has(w))), ...best }; }).sort((a, b) => b.score - a.score).slice(0, limit);
   }
 }
 /** What a title that asks the same counts for, beside the words. */

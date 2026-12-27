@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes an index of pages that are not Wikipedia's: a shelf of their own, as questions with answers are, or the pages of public bodies. A shelf is searched by itself, beside the index of Wikipedia, and only for a search in its language.
 // It is made when its source has something new and not every week, so it takes no room twice. Many machines can share the work: each makes the index of a share, from the best known pages down, and one joins them.
-//   share   <records> <out> [k/n=0/1] [most]       records: a folder of <name>.gz with one page a line: { t, b, url, el, time, votes, pop: how well known, more, says }. `most`: only so many pages, the best known ones
+//   share   <records> <out> [k/n=0/1] [most]       records: a folder of <name>.gz with one page a line: { t, b, also: other names, g: more lines to show, url, el, time, votes, pop: how well known, more, says }. `most`: only so many pages, the best known ones
 //   finish  <out> <address> <indexes, with commas>    joins them and writes <out>.json, which the hourly run puts into now.json. NAME is what the shelf is called, READ of when its pages are, SPEAKS its languages, FROM where they come from
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 import { lines } from './top.mjs'; import { buildIndex, hash, PART } from './build.mjs'; import { merge } from './merge.mjs'; import { EN, EL } from '../web/far.js';
@@ -11,7 +11,7 @@ const files = dir => fs.readdirSync(dir).filter(f => f.endsWith('.gz') && !f.end
 /** How well known a page is, never the same for two of them. */
 export const known = r => (r.pop || 0) + hash(r.url) / 2 ** 53;
 /** The page as the builder takes it. */
-export const paged = r => ({ wiki: r.el ? EL : EN, time: r.time || 0, t: r.t, e: '', b: r.b, g: '', url: r.url, votes: r.votes || 0, more: r.more || '', says: r.says || '', pop: known(r) });
+export const paged = r => ({ wiki: r.el ? EL : EN, time: r.time || 0, t: r.t, e: (r.also || []).join(' | '), b: r.b, g: r.g || '', url: r.url, votes: r.votes || 0, more: r.more || '', says: r.says || '', pop: known(r) });
 /** Where share k of n begins and ends, by how well known its pages are. */
 export async function edges(dir, k, n, most = Infinity) { const l = []; for await (const s of lines(files(dir))) l.push(known(JSON.parse(s))); const all = Float64Array.from(l).sort().reverse(), have = Math.min(all.length, most), at = i => Math.floor(have * i / n); return { from: k ? all[at(k)] : Infinity, to: all[at(k + 1) - 1] ?? 0, pages: at(k + 1) - at(k), have, all: all.length }; }
 export async function share(dir, out, { k = 0, n = 1, most = Infinity, part = n > 1 ? BIG : PART, say = () => {} } = {}) {
