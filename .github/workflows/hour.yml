@@ -65,6 +65,8 @@ jobs:
         run: |
           # All other pages stand in an index on another host. It publishes itself as a release that says where.
           REST=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.draft|not)|.tag_name|select(startswith("rest-"))]|sort|last // empty'); test -z "$REST" || gh release download "$REST" --repo "$GITHUB_REPOSITORY" --pattern rest.json; export REST=rest.json
+          # So do the shelves, of each kind the newest: "shelf-questions-202612271200".
+          mkdir -p shelves; export SHELVES=shelves; for T in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.draft|not)|.tag_name|select(startswith("shelf-"))]|group_by(split("-")[1])|map(sort|last)|.[]'); do gh release download "$T" --repo "$GITHUB_REPOSITORY" --pattern shelf.json --output "shelves/$T.json"; done; ls shelves
           tar -xf big/index.tar -C out/b; NAME=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).name'); export SINCE=$(node -p 'JSON.parse(require("fs").readFileSync("big/meta.json")).since')
           export SITES=$(ls big/sites.gz 2> /dev/null || true)
           node --max-old-space-size=12000 src/hour.mjs "out/b/$NAME" big/rows.gz state.gz out; cp web/index.html out/; du -sh out; head -c 1500 out/now.json
