@@ -1,0 +1,48 @@
+name: Procedures of the Greek state
+
+# Reads the register of procedures of the Greek state (mitos.gov.gr, CC BY-SA 4.0), makes a shelf of it and puts it into Cloudflare R2. The hourly run publishes it: it takes the newest release whose name begins with "shelf-public-".
+# Each week only what changed is read again. The pages stand in the release, for the next time.
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Put it into R2 and publish it. Without this it is only made and measured.
+        type: boolean
+        default: false
+      from:
+        description: Take the pages that this run read
+        default: ''
+      host:
+        description: The address that R2 answers at
+        default: https://index.teddysearch.com
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  read:
+    if: github.event_name == 'schedule' || inputs.from == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: |
+          T=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.draft|not)|.tag_name|select(startswith("shelf-public-"))]|sort|last // empty'); test -z "$T" || gh release download "$T" --repo "$GITHUB_REPOSITORY" --pattern pages.gz
+          node src/mitos.mjs read pages.gz | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: pages, path: pages.gz, retention-days: 30, compression-level: 0 }
