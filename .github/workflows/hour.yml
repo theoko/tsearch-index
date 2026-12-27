@@ -110,4 +110,8 @@ jobs:
           node-version: 22
       - env:
           BEFORE: ${{ needs.make.outputs.before }}
-        run: M=$(node src/behind.mjs); sleep "${M}m"; gh workflow run hour.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+        # A run that somebody else started, because there is a new index, waits until this one ends. So this one does not rest any longer then.
+        run: |
+          M=$(node src/behind.mjs)
+          for ((i = 0; i < M; i++)); do sleep 60; N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/hour.yml/runs?status=pending&per_page=1" --jq .total_count || echo 0); test "$N" = 0 || { echo "$N wait already"; exit 0; }; done
+          gh workflow run hour.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
