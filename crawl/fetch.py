@@ -1,8 +1,11 @@
-"""Reads records out of the files of Common Crawl, a piece of a file for each page. Goes slower when the host asks for it."""
+"""Reads records out of the files of Common Crawl, a piece of a file for each page.
+Common Crawl asks for fewer than ten small questions a second, and for ten seconds of silence when its host answers 503: commoncrawl.org/blog/oct-nov-2023-performance-issues. So one machine reads at a time, eight pages a second, about 690,000 a day."""
 import gzip, threading, time, zlib
 from concurrent.futures import ThreadPoolExecutor
 import urllib3
 from table import AGENT, HOST
+
+RATE = 8
 
 
 class Pace:
@@ -24,7 +27,7 @@ class Pace:
             now = time.monotonic()
             # Many questions are on their way at once. When they all come back with a no, that is one no.
             if now - self.last > 5:
-                self.last, self.rate, self.slowed, self.next = now, max(2, self.rate / 2), self.slowed + 1, max(self.next, now + 3)
+                self.last, self.rate, self.slowed, self.next = now, max(1, self.rate / 2), self.slowed + 1, max(self.next, now + 10)
 
     def faster(self):
         with self.lock:
@@ -32,7 +35,7 @@ class Pace:
 
 
 class Reader:
-    def __init__(self, rate=60, threads=48, host=HOST):
+    def __init__(self, rate=RATE, threads=16, host=HOST):
         self.pace, self.threads, self.host = Pace(rate), threads, host
         self.pool = urllib3.PoolManager(maxsize=threads, headers={'User-Agent': AGENT}, timeout=urllib3.Timeout(connect=10, read=40), retries=False)
         self.bytes = self.failed = 0
@@ -46,7 +49,9 @@ class Reader:
                     self.pace.faster()
                     self.bytes += size
                     return gzip.decompress(r.data)
-                if r.status in (403, 429, 500, 502, 503, 504):
+                if r.status == 403:
+                    raise SystemExit('the host does not let this machine in any more')
+                if r.status in (429, 500, 502, 503, 504):
                     self.pace.slower()
                 elif r.status in (404, 416):
                     break

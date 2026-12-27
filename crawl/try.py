@@ -21,10 +21,10 @@ if __name__ == '__main__':
     crawl = table.newest()
     files = table.parts(db, crawl, 'gr')
     print(crawl, len(files), table.pages(db, files, 'gr', f"({where}) and hash(url_host_name) % {every} = 0"), round(time.time() - T), 's', flush=True)
-    rows = db.execute('select file, start, size, url, host, time from pages order by host, url limit 12000').fetchall()
-    R, n, t = Reader(80), collections.Counter(), time.time()
+    rows = db.execute('select file, start, size, url, host, time from pages order by hash(url) limit 2400').fetchall()
+    R, n, t = Reader(), collections.Counter(), time.time()
     got = []
-    with ProcessPoolExecutor(3) as e:
+    with ProcessPoolExecutor(2) as e:
         for row, p in e.map(work, R.all(rows), chunksize=16):
             n[p.get('no', 'read')] += 1
             if 'no' not in p:
