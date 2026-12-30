@@ -15,6 +15,10 @@ on:
         description: Put it into R2 and publish it. Without this it is only made and measured.
         type: boolean
         default: true
+      newer:
+        description: Only when there are files that the newest index was not made of, and room for another one
+        type: boolean
+        default: false
       from:
         description: Only join the shares that this run made, when its last step failed
         default: ''
@@ -47,6 +51,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       date: ${{ steps.date.outputs.date }}
+      go: ${{ steps.go.outputs.go }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -58,16 +63,29 @@ jobs:
             curl -sSf -A "$AGENT" "$FILES/$d/index_name=enwiki_content/" | grep -oE '[0-9A-Za-z_.=-]+' | grep '^_SUCCESS$' > /dev/null && { echo "date=$d" | tee -a "$GITHUB_OUTPUT"; break; }
           done
           test -s "$GITHUB_OUTPUT"
-      - run: |
+      # The weekly run ends here when Wikimedia has no new files yet. When there is no room for another index it says so now, and not after an hour of reading.
+      - id: go
+        env:
+          NEWER: ${{ github.event_name == 'schedule' || inputs.newer }}
+          R2: ${{ secrets.R2 }}
+        run: |
+          REST=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.draft|not)|.tag_name|select(startswith("rest-"))]|sort|last // empty'); mkdir -p big; test -z "$REST" || gh release download "$REST" --repo "$GITHUB_REPOSITORY" --dir big --pattern rest.json
+          READ=$(node -p 'try { JSON.parse(require("fs").readFileSync("big/rest.json")).read } catch { "" }'); echo "the newest index was made of the files of $READ, Wikimedia has those of ${{ steps.date.outputs.date }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if test "$NEWER" = true && test "$READ" = "${{ steps.date.outputs.date }}"; then echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if test "$PUBLISH" = true; then HAVE=$(node src/r2.mjs ls r2: --recursive --summarize | grep -oE 'Total Size: [0-9]+' | grep -oE '[0-9]+'); echo "$HAVE bytes are in R2"; test "$((HAVE + 2500000000))" -le 9900000000 || { echo "::error::No room for it in the 10 GB of R2 that cost nothing. An older index has to go first."; exit 1; }; fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      - if: steps.go.outputs.go == 'true'
+        run: |
           newest() { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[]|select(.draft|not)|.tag_name|select(startswith(\"$1-\"))]|sort|last // empty"; }
           BASE=$(newest base); mkdir -p big; gh release download "$BASE" --repo "$GITHUB_REPOSITORY" --dir big --pattern index.tar --pattern rows.gz; tar -xf big/index.tar -C big "${BASE#base-}/head.json"
-          REST=$(newest rest); test -z "$REST" || gh release download "$REST" --repo "$GITHUB_REPOSITORY" --dir big --pattern rest.json
           node --max-old-space-size=4000 src/rest.mjs plan "big/${BASE#base-}" big/rows.gz plan big/rest.json; src/sites.sh plan/sites.gz; ls -la plan
       - uses: actions/upload-artifact@v4
+        if: steps.go.outputs.go == 'true'
         with: { name: plan, path: plan, retention-days: 5 }
   read:
     name: Read ${{ matrix.part }}
     needs: plan
+    if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:

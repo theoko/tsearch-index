@@ -108,6 +108,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Start the weekly index when it is due
+        run: |
+          RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rest.yml/runs?per_page=5" --jq '[.workflow_runs[]|{status,conclusion,created_at}]') && export RUNS && test "$(node src/weekly.mjs)" = true && gh workflow run rest.yml --repo "$GITHUB_REPOSITORY" -f newer=true || true
       - env:
           BEFORE: ${{ needs.make.outputs.before }}
         # A run that somebody else started, because there is a new index, waits until this one ends. So this one does not rest any longer then.
