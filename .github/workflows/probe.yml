@@ -11,10 +11,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment:
-      name: wait-${{ github.event_name == 'push' && '5' || '15' }}
-      deployment: false
-    steps:
-      - run: date -u
+    uses: ./.github/workflows/probe-held.yml
+    with:
+      timer: "5"
