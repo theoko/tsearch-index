@@ -97,12 +97,12 @@ jobs:
           node-version: 22
       - name: Search what was published
         run: node src/look.mjs "$SITE/" "${{ needs.make.outputs.small }}"
-  # The runs follow each other: at once while it is more than an hour behind, and otherwise an hour apart. This run waits for that itself, so there is never a second row of them. GitHub's schedule, which comes late or not at all when GitHub is busy, only starts the row again when it broke off.
+  # The runs follow each other: at once while it is more than an hour behind, and otherwise an hour apart. No machine waits for that: next.yml is held back by GitHub's own timer. GitHub's schedule, which comes late or not at all when GitHub is busy, only starts the row again when it broke off.
   next:
     needs: [make, deploy]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -113,8 +113,4 @@ jobs:
           RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rest.yml/runs?per_page=5" --jq '[.workflow_runs[]|{status,conclusion,created_at}]') && export RUNS && test "$(node src/weekly.mjs)" = true && gh workflow run rest.yml --repo "$GITHUB_REPOSITORY" -f newer=true || true
       - env:
           BEFORE: ${{ needs.make.outputs.before }}
-        # A run that somebody else started, because there is a new index, waits until this one ends. So this one does not rest any longer then.
-        run: |
-          M=$(node src/behind.mjs)
-          for ((i = 0; i < M; i++)); do sleep 60; N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/hour.yml/runs?status=pending&per_page=1" --jq .total_count || echo 0); test "$N" = 0 || { echo "$N wait already"; exit 0; }; done
-          gh workflow run hour.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+        run: M=$(node src/behind.mjs) && node src/next.mjs "$M"
