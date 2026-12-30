@@ -1,0 +1,20 @@
+name: Probe
+
+# Only for a trial on this branch; not for main.
+on:
+  push:
+    branches: [claude/project-thread-4vgtbs]
+permissions:
+  contents: read
+concurrency:
+  group: probe-wait
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: wait-${{ github.event_name == 'push' && '5' || '15' }}
+      deployment: false
+    steps:
+      - run: date -u
