@@ -8,7 +8,7 @@ The files are made by GitHub Actions and are not in this repository. They stand 
 
 | How often | What happens | Workflow |
 | --- | --- | --- |
-| Every hour | Asks Wikipedia which pages were edited, made, moved or deleted, reads those, and publishes a small index of them beside the large one. A page that is being edited waits half an hour, so that most vandalism is gone again. Once a day the pages that most people read come in and stand higher. Each run starts the next one; to stop them, disable “Update” under Actions. | `hour.yml` |
+| Every hour | Asks Wikipedia which pages were edited, made, moved or deleted, reads those, and publishes a small index of them beside the large one. A page that is being edited waits half an hour, so that most vandalism is gone again. Once a day the pages that most people read come in and stand higher. Each run starts the next one, and no machine waits in between: GitHub holds “Next” back with the wait timer of the environments `wait-5`, `wait-15` and `wait-40`. To stop the runs, disable “Update” under Actions. | `hour.yml` |
 | Every week | Puts the changes into a new large index, and reads anew where the official websites are. Older ones stay among the releases. | `hour.yml` |
 | Every week, on Wednesday | Makes the index of all other pages from Wikipedia's weekly files, when there is room for another one in the 10 GB of R2 that cost nothing. Older ones are not deleted. | `rest.yml` |
 | Every month | Reads Wikipedia's own weekly files from the beginning and chooses the English pages anew. | `read.yml`, then `new.yml` |
